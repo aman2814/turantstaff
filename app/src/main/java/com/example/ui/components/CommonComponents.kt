@@ -1,0 +1,1257 @@
+package com.example.ui.components
+
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Chat
+import androidx.compose.material.icons.filled.Call
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.VerifiedUser
+import androidx.compose.material.icons.filled.Work
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import coil.size.Precision
+import com.example.R
+import com.example.model.WorkerFeedFilter
+import com.example.ui.theme.OffWhiteBackground
+import com.example.ui.theme.PureWhiteCard
+import com.example.ui.theme.ShiftBlueTint
+import com.example.ui.theme.ShiftEmeraldGreen
+import com.example.ui.theme.ShiftGreenTint
+import com.example.ui.theme.ShiftRoyalBlue
+import com.example.ui.theme.SlateBorder
+import com.example.ui.theme.SlateTextPrimary
+import com.example.ui.theme.SlateTextSecondary
+import com.example.ui.theme.TurantInkBlack
+import com.example.ui.theme.TurantNavBlack
+import com.example.ui.theme.TurantStaffRed
+import com.example.util.ImageCompressor
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.text.NumberFormat
+import java.util.Locale
+import kotlin.math.roundToInt
+
+fun formatInr(amount: Int): String {
+    val formatter = NumberFormat.getNumberInstance(Locale.Builder().setLanguage("en").setRegion("IN").build())
+    return "₹${formatter.format(amount)}"
+}
+
+fun openWhatsAppChat(context: Context, rawPhone: String, message: String) {
+    val digits = rawPhone.filter { it.isDigit() }.let {
+        if (it.length == 10) "91$it" else if (it.startsWith("91")) it else "91$it"
+    }
+    val uri = Uri.parse("https://wa.me/$digits?text=${Uri.encode(message)}")
+    try {
+        context.startActivity(Intent(Intent.ACTION_VIEW, uri))
+    } catch (_: Exception) {
+        Toast.makeText(context, "WhatsApp or browser not found on device", Toast.LENGTH_SHORT).show()
+    }
+}
+
+fun openPhoneDialer(context: Context, rawPhone: String) {
+    val clean = rawPhone.trim().ifBlank { "+919839001122" }
+    val uri = Uri.parse("tel:$clean")
+    try {
+        context.startActivity(Intent(Intent.ACTION_DIAL, uri))
+    } catch (_: Exception) {
+        Toast.makeText(context, "Unable to open phone dialer", Toast.LENGTH_SHORT).show()
+    }
+}
+
+@Composable
+fun TurantStaffWordmark(
+    fontSize: TextUnit = 26.sp,
+    modifier: Modifier = Modifier
+) {
+    Text(
+        text = buildAnnotatedString {
+            withStyle(
+                SpanStyle(
+                    color = TurantInkBlack,
+                    fontWeight = FontWeight.Black,
+                    fontStyle = FontStyle.Italic,
+                    letterSpacing = (-0.5).sp
+                )
+            ) {
+                append("Turant")
+            }
+            withStyle(
+                SpanStyle(
+                    color = TurantStaffRed,
+                    fontWeight = FontWeight.Black,
+                    fontStyle = FontStyle.Italic,
+                    letterSpacing = (-0.3).sp
+                )
+            ) {
+                append(" Staff")
+            }
+        },
+        fontSize = fontSize,
+        lineHeight = fontSize * 1.15f,
+        maxLines = 1,
+        modifier = modifier
+    )
+}
+
+@Composable
+fun TurantStaffTopHeader(
+    areaLabel: String? = null,
+    subtitleLabel: String? = null,
+    centeredWordmark: Boolean = false
+) {
+    Surface(
+        color = PureWhiteCard,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.statusBarsPadding()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(54.dp)
+                    .padding(horizontal = 16.dp),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                if (centeredWordmark) {
+                    TurantStaffWordmark(
+                        fontSize = 25.sp,
+                        modifier = Modifier.align(Alignment.Center)
+                    )
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        TurantStaffWordmark(fontSize = 25.sp)
+                        if (!areaLabel.isNullOrBlank()) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                modifier = Modifier.padding(start = 8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.LocationOn,
+                                    contentDescription = "Location",
+                                    tint = TurantInkBlack,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Text(
+                                    text = areaLabel,
+                                    fontSize = 11.5.sp,
+                                    lineHeight = 14.sp,
+                                    color = SlateTextSecondary,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        } else if (!subtitleLabel.isNullOrBlank()) {
+                            Text(
+                                text = subtitleLabel,
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = SlateTextSecondary,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+            }
+            HorizontalDivider(thickness = 1.dp, color = SlateBorder)
+        }
+    }
+}
+
+@Composable
+fun AnimatedHomeMascot(
+    modifier: Modifier = Modifier,
+    lookAtSearch: Boolean = true
+) {
+    var entered by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        entered = true
+    }
+
+    val entryScale by animateFloatAsState(
+        targetValue = if (entered) 1f else 0.78f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMediumLow
+        ),
+        label = "HomeMascotEntryScale"
+    )
+    val entryAlpha by animateFloatAsState(
+        targetValue = if (entered) 1f else 0f,
+        animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
+        label = "HomeMascotEntryAlpha"
+    )
+    val entryOffsetY by animateFloatAsState(
+        targetValue = if (entered) 0f else 24f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioLowBouncy,
+            stiffness = Spring.StiffnessMediumLow
+        ),
+        label = "HomeMascotEntryOffset"
+    )
+
+    TurantMascotCharacter(
+        lookAtSearch = lookAtSearch,
+        animate = true,
+        modifier = modifier.graphicsLayer {
+            scaleX = entryScale
+            scaleY = entryScale
+            alpha = entryAlpha
+            translationY = entryOffsetY
+        }
+    )
+}
+
+@Composable
+fun TurantMascotCharacter(
+    modifier: Modifier = Modifier,
+    lookAtSearch: Boolean = true,
+    animate: Boolean = true
+) {
+    val infiniteTransition = rememberInfiniteTransition(label = "TurantMascot")
+    val bounceY by infiniteTransition.animateFloat(
+        initialValue = if (animate) -2.5f else 0f,
+        targetValue = if (animate) 2.5f else 0f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1500, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "MascotFloat"
+    )
+    val eyeBreathScale by infiniteTransition.animateFloat(
+        initialValue = if (animate) 0.94f else 1f,
+        targetValue = if (animate) 1.07f else 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1800, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "MascotEyeBreath"
+    )
+    val pupilBreathScale by infiniteTransition.animateFloat(
+        initialValue = if (animate) 1.06f else 1f,
+        targetValue = if (animate) 0.92f else 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1800, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "MascotPupilBreath"
+    )
+
+    Canvas(
+        modifier = modifier.graphicsLayer {
+            translationY = bounceY
+        }
+    ) {
+        val w = size.width
+        val h = size.height
+        val outlineColor = Color(0xFF1F1617)
+        val bodyRed = Color(0xFFF64249)
+        val bodyHighlight = Color(0xFFFF686E)
+        val strokeWidth = (w * 0.028f).coerceIn(2.5f, 6f)
+
+        val bodyRadius = w * 0.34f
+        val bodyCenter = Offset(w * 0.50f, h * 0.42f)
+
+        // Left arm (hand on hip)
+        val leftArmPath = Path().apply {
+            moveTo(bodyCenter.x - bodyRadius * 0.88f, bodyCenter.y + bodyRadius * 0.06f)
+            cubicTo(
+                bodyCenter.x - bodyRadius * 1.48f, bodyCenter.y + bodyRadius * 0.25f,
+                bodyCenter.x - bodyRadius * 1.42f, bodyCenter.y + bodyRadius * 0.72f,
+                bodyCenter.x - bodyRadius * 0.90f, bodyCenter.y + bodyRadius * 0.82f
+            )
+            lineTo(bodyCenter.x - bodyRadius * 0.72f, bodyCenter.y + bodyRadius * 0.66f)
+            cubicTo(
+                bodyCenter.x - bodyRadius * 1.15f, bodyCenter.y + bodyRadius * 0.58f,
+                bodyCenter.x - bodyRadius * 1.20f, bodyCenter.y + bodyRadius * 0.30f,
+                bodyCenter.x - bodyRadius * 0.78f, bodyCenter.y + bodyRadius * 0.22f
+            )
+            close()
+        }
+        drawPath(leftArmPath, color = bodyRed)
+        drawPath(
+            leftArmPath,
+            color = outlineColor,
+            style = Stroke(width = strokeWidth, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        )
+
+        // Right arm (raised playfully toward search pill)
+        val rightArmPath = Path().apply {
+            moveTo(bodyCenter.x + bodyRadius * 0.86f, bodyCenter.y + bodyRadius * 0.05f)
+            cubicTo(
+                bodyCenter.x + bodyRadius * 1.32f, bodyCenter.y + bodyRadius * 0.14f,
+                bodyCenter.x + bodyRadius * 1.26f, bodyCenter.y + bodyRadius * 0.46f,
+                bodyCenter.x + bodyRadius * 0.90f, bodyCenter.y + bodyRadius * 0.48f
+            )
+            lineTo(bodyCenter.x + bodyRadius * 0.82f, bodyCenter.y + bodyRadius * 0.32f)
+            cubicTo(
+                bodyCenter.x + bodyRadius * 1.04f, bodyCenter.y + bodyRadius * 0.32f,
+                bodyCenter.x + bodyRadius * 1.06f, bodyCenter.y + bodyRadius * 0.20f,
+                bodyCenter.x + bodyRadius * 0.82f, bodyCenter.y + bodyRadius * 0.19f
+            )
+            close()
+        }
+        drawPath(rightArmPath, color = bodyRed)
+        drawPath(
+            rightArmPath,
+            color = outlineColor,
+            style = Stroke(width = strokeWidth, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        )
+
+        // Left leg + foot
+        val leftLegPath = Path().apply {
+            moveTo(bodyCenter.x - bodyRadius * 0.46f, bodyCenter.y + bodyRadius * 0.82f)
+            lineTo(bodyCenter.x - bodyRadius * 0.48f, h * 0.86f)
+            cubicTo(
+                bodyCenter.x - bodyRadius * 0.48f, h * 0.95f,
+                bodyCenter.x - bodyRadius * 0.02f, h * 0.95f,
+                bodyCenter.x - bodyRadius * 0.04f, h * 0.86f
+            )
+            lineTo(bodyCenter.x - bodyRadius * 0.22f, h * 0.84f)
+            lineTo(bodyCenter.x - bodyRadius * 0.24f, bodyCenter.y + bodyRadius * 0.84f)
+            close()
+        }
+        drawPath(leftLegPath, color = bodyRed)
+        drawPath(
+            leftLegPath,
+            color = outlineColor,
+            style = Stroke(width = strokeWidth, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        )
+
+        // Right leg + foot
+        val rightLegPath = Path().apply {
+            moveTo(bodyCenter.x + bodyRadius * 0.22f, bodyCenter.y + bodyRadius * 0.84f)
+            lineTo(bodyCenter.x + bodyRadius * 0.22f, h * 0.82f)
+            cubicTo(
+                bodyCenter.x + bodyRadius * 0.22f, h * 0.91f,
+                bodyCenter.x + bodyRadius * 0.66f, h * 0.91f,
+                bodyCenter.x + bodyRadius * 0.64f, h * 0.82f
+            )
+            lineTo(bodyCenter.x + bodyRadius * 0.44f, h * 0.80f)
+            lineTo(bodyCenter.x + bodyRadius * 0.42f, bodyCenter.y + bodyRadius * 0.82f)
+            close()
+        }
+        drawPath(rightLegPath, color = bodyRed)
+        drawPath(
+            rightLegPath,
+            color = outlineColor,
+            style = Stroke(width = strokeWidth, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        )
+
+        // Main round mascot body
+        drawCircle(
+            color = bodyRed,
+            radius = bodyRadius,
+            center = bodyCenter
+        )
+        drawCircle(
+            color = bodyHighlight.copy(alpha = 0.35f),
+            radius = bodyRadius * 0.62f,
+            center = Offset(bodyCenter.x - bodyRadius * 0.22f, bodyCenter.y - bodyRadius * 0.25f)
+        )
+        drawCircle(
+            color = outlineColor,
+            radius = bodyRadius,
+            center = bodyCenter,
+            style = Stroke(width = strokeWidth)
+        )
+
+        // Expressive cartoon eyes with subtle breathing animation
+        val eyeRadius = bodyRadius * 0.26f * eyeBreathScale
+        val leftEyeCenter = Offset(bodyCenter.x - bodyRadius * 0.24f, bodyCenter.y - bodyRadius * 0.06f)
+        val rightEyeCenter = Offset(bodyCenter.x + bodyRadius * 0.32f, bodyCenter.y - bodyRadius * 0.06f)
+
+        drawCircle(color = Color.White, radius = eyeRadius, center = leftEyeCenter)
+        drawCircle(color = outlineColor, radius = eyeRadius, center = leftEyeCenter, style = Stroke(width = strokeWidth * 0.85f))
+
+        drawCircle(color = Color.White, radius = eyeRadius, center = rightEyeCenter)
+        drawCircle(color = outlineColor, radius = eyeRadius, center = rightEyeCenter, style = Stroke(width = strokeWidth * 0.85f))
+
+        // Pupils looking right toward "Search your job"
+        val pupilOffsetX = if (lookAtSearch) eyeRadius * 0.24f else 0f
+        val pupilOffsetY = if (lookAtSearch) eyeRadius * 0.14f else 0f
+        val pupilRadius = (bodyRadius * 0.26f) * 0.36f * pupilBreathScale
+        drawCircle(
+            color = outlineColor,
+            radius = pupilRadius,
+            center = Offset(leftEyeCenter.x + pupilOffsetX, leftEyeCenter.y + pupilOffsetY)
+        )
+        drawCircle(
+            color = outlineColor,
+            radius = pupilRadius,
+            center = Offset(rightEyeCenter.x + pupilOffsetX, rightEyeCenter.y + pupilOffsetY)
+        )
+        // Tiny sparkle inside pupils
+        drawCircle(
+            color = Color.White,
+            radius = pupilRadius * 0.30f,
+            center = Offset(leftEyeCenter.x + pupilOffsetX - pupilRadius * 0.3f, leftEyeCenter.y + pupilOffsetY - pupilRadius * 0.3f)
+        )
+        drawCircle(
+            color = Color.White,
+            radius = pupilRadius * 0.30f,
+            center = Offset(rightEyeCenter.x + pupilOffsetX - pupilRadius * 0.3f, rightEyeCenter.y + pupilOffsetY - pupilRadius * 0.3f)
+        )
+    }
+}
+
+@Composable
+fun GoogleGIcon(modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+        val s = size.minDimension
+        val stroke = s * 0.21f
+        val inset = stroke / 2f
+        val arcRect = Rect(inset, inset, s - inset, s - inset)
+        val arcSize = Size(arcRect.width, arcRect.height)
+        val arcTopLeft = Offset(arcRect.left, arcRect.top)
+
+        // Blue bottom-right + crossbar
+        drawArc(
+            color = Color(0xFF4285F4),
+            startAngle = -8f,
+            sweepAngle = 56f,
+            useCenter = false,
+            topLeft = arcTopLeft,
+            size = arcSize,
+            style = Stroke(width = stroke, cap = StrokeCap.Butt)
+        )
+        drawLine(
+            color = Color(0xFF4285F4),
+            start = Offset(s * 0.50f, s * 0.50f),
+            end = Offset(s - inset * 0.45f, s * 0.50f),
+            strokeWidth = stroke,
+            cap = StrokeCap.Butt
+        )
+        // Green bottom
+        drawArc(
+            color = Color(0xFF34A853),
+            startAngle = 46f,
+            sweepAngle = 98f,
+            useCenter = false,
+            topLeft = arcTopLeft,
+            size = arcSize,
+            style = Stroke(width = stroke, cap = StrokeCap.Butt)
+        )
+        // Yellow left
+        drawArc(
+            color = Color(0xFFFBBC05),
+            startAngle = 142f,
+            sweepAngle = 76f,
+            useCenter = false,
+            topLeft = arcTopLeft,
+            size = arcSize,
+            style = Stroke(width = stroke, cap = StrokeCap.Butt)
+        )
+        // Red top
+        drawArc(
+            color = Color(0xFFEA4335),
+            startAngle = 216f,
+            sweepAngle = 104f,
+            useCenter = false,
+            topLeft = arcTopLeft,
+            size = arcSize,
+            style = Stroke(width = stroke, cap = StrokeCap.Butt)
+        )
+    }
+}
+
+data class CurvedNavItem(
+    val label: String,
+    val icon: ImageVector,
+    val testTag: String
+)
+
+@Composable
+fun TurantCurvedBottomNavBar(
+    items: List<CurvedNavItem>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val safeSelected = selectedIndex.coerceIn(0, (items.size - 1).coerceAtLeast(0))
+    val animatedIndex by animateFloatAsState(
+        targetValue = safeSelected.toFloat(),
+        animationSpec = spring(
+            dampingRatio = 0.78f,
+            stiffness = Spring.StiffnessMediumLow
+        ),
+        label = "CurvedNavIndex"
+    )
+    val density = LocalDensity.current
+    val circleDiameter = 52.dp
+    val barHeight = 62.dp
+
+    BoxWithConstraints(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(Color.Transparent)
+    ) {
+        val totalWidthPx = with(density) { maxWidth.toPx() }
+        val count = items.size.coerceAtLeast(1)
+        val tabWidthPx = totalWidthPx / count
+        val activeCenterX = tabWidthPx * (animatedIndex + 0.5f)
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(Color.Transparent)
+        ) {
+            // Solid dark extension behind system navigation bar so there's zero bottom gap
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .padding(top = 34.dp)
+                    .background(TurantNavBlack)
+            )
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(barHeight + 14.dp)
+                ) {
+                    // Dark bar with liquid curved cradle cutout under active circle
+                    Canvas(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(barHeight)
+                            .align(Alignment.BottomCenter)
+                    ) {
+                        val w = size.width
+                        val h = size.height
+                        val cornerR = 22.dp.toPx()
+                        val cutoutHalfWidth = 42.dp.toPx()
+                        val cutoutDepth = 30.dp.toPx()
+                        val cx = activeCenterX.coerceIn(cutoutHalfWidth + cornerR, w - cutoutHalfWidth - cornerR)
+
+                        val path = Path().apply {
+                            moveTo(0f, cornerR)
+                            quadraticTo(0f, 0f, cornerR, 0f)
+
+                            val leftEdge = (cx - cutoutHalfWidth).coerceAtLeast(cornerR)
+                            val rightEdge = (cx + cutoutHalfWidth).coerceAtMost(w - cornerR)
+
+                            lineTo(leftEdge, 0f)
+                            cubicTo(
+                                leftEdge + cutoutHalfWidth * 0.40f, 0f,
+                                cx - cutoutHalfWidth * 0.48f, cutoutDepth,
+                                cx, cutoutDepth
+                            )
+                            cubicTo(
+                                cx + cutoutHalfWidth * 0.48f, cutoutDepth,
+                                rightEdge - cutoutHalfWidth * 0.40f, 0f,
+                                rightEdge, 0f
+                            )
+
+                            lineTo(w - cornerR, 0f)
+                            quadraticTo(w, 0f, w, cornerR)
+                            lineTo(w, h)
+                            lineTo(0f, h)
+                            close()
+                        }
+
+                        drawPath(path = path, color = TurantNavBlack)
+                    }
+
+                    // Floating black circle cradling the active tab icon
+                    val circleSizePx = with(density) { circleDiameter.toPx() }
+                    Box(
+                        modifier = Modifier
+                            .offset {
+                                IntOffset(
+                                    x = (activeCenterX - circleSizePx / 2f).roundToInt(),
+                                    y = 0
+                                )
+                            }
+                            .size(circleDiameter)
+                            .shadow(elevation = 6.dp, shape = CircleShape, clip = false)
+                            .clip(CircleShape)
+                            .background(TurantNavBlack),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        val activeItem = items.getOrNull(safeSelected)
+                        if (activeItem != null) {
+                            Icon(
+                                imageVector = activeItem.icon,
+                                contentDescription = activeItem.label,
+                                tint = Color.White,
+                                modifier = Modifier.size(24.dp)
+                            )
+                        }
+                    }
+
+                    // 3 Interactive Tab Slots (>= 48.dp touch targets)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(barHeight)
+                            .align(Alignment.BottomCenter),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        items.forEachIndexed { index, item ->
+                            val isSelected = index == safeSelected
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(barHeight)
+                                    .clickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null,
+                                        onClick = { onSelect(index) }
+                                    )
+                                    .testTag(item.testTag),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (!isSelected) {
+                                    Icon(
+                                        imageVector = item.icon,
+                                        contentDescription = item.label,
+                                        tint = Color.White.copy(alpha = 0.92f),
+                                        modifier = Modifier.size(24.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun FilterWorkBottomSheet(
+    currentWorkType: WorkerFeedFilter,
+    currentSkills: Set<String>,
+    onApply: (WorkerFeedFilter, Set<String>) -> Unit,
+    onReset: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var tempWorkType by remember(currentWorkType) { mutableStateOf(currentWorkType) }
+    var tempSkills by remember(currentSkills) { mutableStateOf(currentSkills) }
+    val skillOptions = remember { listOf("Packing", "Counter", "Delivery", "Telecaller", "Shop Helper") }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = PureWhiteCard,
+        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 18.dp)
+                .padding(bottom = 18.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Filter Work",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = SlateTextPrimary
+                )
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.size(40.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = "Close filter sheet",
+                        tint = SlateTextSecondary
+                    )
+                }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "Work Type",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = SlateTextPrimary
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    WorkerFeedFilter.entries.forEach { filter ->
+                        val selected = tempWorkType == filter
+                        FilterChip(
+                            selected = selected,
+                            onClick = { tempWorkType = filter },
+                            label = { Text(filter.label) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = ShiftRoyalBlue,
+                                selectedLabelColor = Color.White,
+                                containerColor = OffWhiteBackground,
+                                labelColor = SlateTextPrimary
+                            ),
+                            border = FilterChipDefaults.filterChipBorder(
+                                enabled = true,
+                                selected = selected,
+                                borderColor = SlateBorder
+                            ),
+                            modifier = Modifier.testTag("sheet_work_type_${filter.name.lowercase()}")
+                        )
+                    }
+                }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "Role / Skill",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = SlateTextPrimary
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    skillOptions.forEach { skill ->
+                        val selected = tempSkills.contains(skill)
+                        FilterChip(
+                            selected = selected,
+                            onClick = {
+                                tempSkills = if (selected) tempSkills - skill else tempSkills + skill
+                            },
+                            label = { Text(skill) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = ShiftGreenTint,
+                                selectedLabelColor = ShiftEmeraldGreen,
+                                containerColor = OffWhiteBackground,
+                                labelColor = SlateTextPrimary
+                            ),
+                            border = FilterChipDefaults.filterChipBorder(
+                                enabled = true,
+                                selected = selected,
+                                borderColor = SlateBorder,
+                                selectedBorderColor = ShiftEmeraldGreen.copy(alpha = 0.5f)
+                            ),
+                            modifier = Modifier.testTag("sheet_skill_${skill.lowercase().replace(" ", "_")}")
+                        )
+                    }
+                }
+            }
+
+            HorizontalDivider(color = SlateBorder)
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                OutlinedButton(
+                    onClick = {
+                        tempWorkType = WorkerFeedFilter.ALL
+                        tempSkills = emptySet()
+                        onReset()
+                        onDismiss()
+                    },
+                    border = BorderStroke(1.dp, SlateBorder),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("reset_filters_button")
+                ) {
+                    Text(
+                        text = "Reset",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = SlateTextPrimary
+                    )
+                }
+
+                Button(
+                    onClick = {
+                        onApply(tempWorkType, tempSkills)
+                        onDismiss()
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = ShiftRoyalBlue,
+                        contentColor = Color.White
+                    ),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .weight(1.4f)
+                        .height(48.dp)
+                        .testTag("apply_filters_button")
+                ) {
+                    Text(
+                        text = "Apply Filters",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SortWorkBottomSheet(
+    currentSort: com.example.model.WorkerSortOption,
+    onSelectSort: (com.example.model.WorkerSortOption) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = PureWhiteCard,
+        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 18.dp)
+                .padding(bottom = 18.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Sort Work By",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = SlateTextPrimary
+                )
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.size(48.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = "Close sort options",
+                        tint = SlateTextSecondary
+                    )
+                }
+            }
+
+            com.example.model.WorkerSortOption.entries.forEach { option ->
+                val selected = option == currentSort
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = if (selected) ShiftBlueTint else OffWhiteBackground,
+                    border = BorderStroke(
+                        width = if (selected) 1.5.dp else 1.dp,
+                        color = if (selected) ShiftRoyalBlue else SlateBorder
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(50.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable {
+                            onSelectSort(option)
+                            onDismiss()
+                        }
+                        .testTag("sort_option_${option.name.lowercase()}")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = option.label,
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            color = if (selected) ShiftRoyalBlue else SlateTextPrimary
+                        )
+                        if (selected) {
+                            Icon(
+                                imageVector = Icons.Default.CheckCircle,
+                                contentDescription = "Selected",
+                                tint = ShiftRoyalBlue,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun ShopPhotoImage(
+    base64: String,
+    contentDescription: String,
+    modifier: Modifier = Modifier,
+    cacheKey: String = ""
+) {
+    val context = LocalContext.current
+    val resolvedKey = remember(cacheKey, base64.length) {
+        when {
+            cacheKey.isNotBlank() -> cacheKey
+            base64.isBlank() -> "shop_fallback"
+            else -> "b64_${base64.length}_${base64.take(24)}_${base64.takeLast(16)}"
+        }
+    }
+    val cachedBytes = remember(resolvedKey) {
+        if (base64.isBlank()) null else ImageCompressor.getCachedBytes(resolvedKey)
+    }
+    val imageBytes by produceState(initialValue = cachedBytes, key1 = resolvedKey) {
+        if (value == null && base64.isNotBlank()) {
+            value = withContext(Dispatchers.Default) {
+                ImageCompressor.decodeBase64ToBytesCached(resolvedKey, base64)
+            }
+        }
+    }
+    val model = remember(imageBytes, resolvedKey, context) {
+        if (imageBytes != null && imageBytes!!.isNotEmpty()) {
+            ImageRequest.Builder(context)
+                .data(imageBytes)
+                .memoryCacheKey(resolvedKey)
+                .size(720, 360)
+                .precision(Precision.INEXACT)
+                .crossfade(false)
+                .placeholder(R.drawable.img_shop_kirana)
+                .error(R.drawable.img_shop_kirana)
+                .build()
+        } else {
+            ImageRequest.Builder(context)
+                .data(R.drawable.img_shop_kirana)
+                .memoryCacheKey("shop_fallback")
+                .size(720, 360)
+                .precision(Precision.INEXACT)
+                .crossfade(false)
+                .build()
+        }
+    }
+    AsyncImage(
+        model = model,
+        contentDescription = contentDescription,
+        contentScale = ContentScale.Crop,
+        modifier = modifier
+    )
+}
+
+@Composable
+fun ShopVerifiedBadge(modifier: Modifier = Modifier) {
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(6.dp),
+        color = ShiftGreenTint
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Default.CheckCircle,
+                contentDescription = "Shop photo verified",
+                tint = ShiftEmeraldGreen,
+                modifier = Modifier.size(12.dp)
+            )
+            Text(
+                text = "Shop Photo Verified ✓",
+                fontSize = 10.5.sp,
+                lineHeight = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = ShiftEmeraldGreen,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
+fun IdVerifiedBadge(modifier: Modifier = Modifier) {
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(6.dp),
+        color = ShiftGreenTint
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Default.VerifiedUser,
+                contentDescription = "ID verified",
+                tint = ShiftEmeraldGreen,
+                modifier = Modifier.size(14.dp)
+            )
+            Text(
+                text = "ID Verified",
+                style = MaterialTheme.typography.labelSmall,
+                color = ShiftEmeraldGreen
+            )
+        }
+    }
+}
+
+@Composable
+fun RupeePayPill(
+    payAmount: Int,
+    payUnit: String,
+    hireType: String,
+    modifier: Modifier = Modifier
+) {
+    val unitText = if (payUnit == "per_day") "/ day" else "/ month"
+    val extraTag = when (hireType) {
+        "one_day" -> " • Same-Day UPI"
+        "fixed_month" -> " • Fixed Contract"
+        else -> " • Full-Time"
+    }
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(10.dp),
+        color = ShiftGreenTint
+    ) {
+        Text(
+            text = "${formatInr(payAmount)} $unitText$extraTag",
+            style = MaterialTheme.typography.titleSmall,
+            color = ShiftEmeraldGreen,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+        )
+    }
+}
+
+@Composable
+fun DirectConnectRow(
+    phone: String,
+    whatsappMessage: String,
+    context: Context,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Button(
+            onClick = { openWhatsAppChat(context, phone, whatsappMessage) },
+            colors = ButtonDefaults.buttonColors(
+                containerColor = ShiftEmeraldGreen,
+                contentColor = Color.White
+            ),
+            shape = RoundedCornerShape(12.dp),
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+            modifier = Modifier
+                .weight(1f)
+                .height(48.dp)
+                .testTag("whatsapp_button")
+        ) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.Chat,
+                contentDescription = "WhatsApp",
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                text = "WhatsApp",
+                style = MaterialTheme.typography.labelLarge
+            )
+        }
+
+        Button(
+            onClick = { openPhoneDialer(context, phone) },
+            colors = ButtonDefaults.buttonColors(
+                containerColor = ShiftRoyalBlue,
+                contentColor = Color.White
+            ),
+            shape = RoundedCornerShape(12.dp),
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+            modifier = Modifier
+                .weight(1f)
+                .height(48.dp)
+                .testTag("call_now_button")
+        ) {
+            Icon(
+                imageVector = Icons.Default.Call,
+                contentDescription = "Call Now",
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                text = "Call Now",
+                style = MaterialTheme.typography.labelLarge
+            )
+        }
+    }
+}
+
+@Composable
+fun EmptyStateCard(
+    title: String,
+    subtitle: String,
+    modifier: Modifier = Modifier,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null
+) {
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        color = PureWhiteCard,
+        border = BorderStroke(1.dp, SlateBorder)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(22.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(ShiftBlueTint),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Work,
+                    contentDescription = null,
+                    tint = ShiftRoyalBlue,
+                    modifier = Modifier.size(24.dp)
+                )
+            }
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = SlateTextPrimary,
+                textAlign = TextAlign.Center
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodyMedium,
+                color = SlateTextSecondary,
+                textAlign = TextAlign.Center
+            )
+            if (!actionLabel.isNullOrBlank() && onAction != null) {
+                Spacer(modifier = Modifier.height(2.dp))
+                OutlinedButton(
+                    onClick = onAction,
+                    border = BorderStroke(1.dp, ShiftRoyalBlue),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("empty_state_action_button")
+                ) {
+                    Text(
+                        text = actionLabel,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = ShiftRoyalBlue
+                    )
+                }
+            }
+        }
+    }
+}

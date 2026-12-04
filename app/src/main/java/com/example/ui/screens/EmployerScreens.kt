@@ -1,0 +1,1213 @@
+package com.example.ui.screens
+
+import android.app.Activity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.filled.AddAPhoto
+import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Logout
+import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material.icons.filled.PlayCircle
+import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import com.example.R
+import com.example.model.EmployerProfile
+import com.example.model.JobApplication
+import com.example.model.JobPosting
+import com.example.model.UiState
+import com.example.model.UserProfile
+import com.example.ui.components.DirectConnectRow
+import com.example.ui.components.EmptyStateCard
+import com.example.ui.components.IdVerifiedBadge
+import com.example.ui.components.RupeePayPill
+import com.example.ui.components.ShopPhotoImage
+import com.example.ui.components.ShopVerifiedBadge
+import com.example.ui.theme.OffWhiteBackground
+import com.example.ui.theme.PureWhiteCard
+import com.example.ui.theme.ShiftAmberStar
+import com.example.ui.theme.ShiftAmberTint
+import com.example.ui.theme.ShiftBlueTint
+import com.example.ui.theme.ShiftEmeraldGreen
+import com.example.ui.theme.ShiftGreenTint
+import com.example.ui.theme.ShiftRedTint
+import com.example.ui.theme.ShiftRoyalBlue
+import com.example.ui.theme.ShiftUrgentRed
+import com.example.ui.theme.SlateBorder
+import com.example.ui.theme.SlateTextPrimary
+import com.example.ui.theme.SlateTextSecondary
+import com.example.util.ImageCompressor
+import com.example.util.RewardedAdController
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun PostWorkScreen(
+    user: UserProfile?,
+    employerProfile: EmployerProfile?,
+    isBusy: Boolean,
+    onPostWork: (
+        employerPhone: String,
+        businessName: String,
+        businessType: String,
+        shopPhotoBase64: String,
+        title: String,
+        hireType: String,
+        durationMonths: Int?,
+        payAmount: Int,
+        payUnit: String,
+        date: String,
+        shiftTiming: String,
+        landmark: String
+    ) -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    var shopPhotoBase64 by remember(employerProfile?.shopPhotoBase64) {
+        mutableStateOf(employerProfile?.shopPhotoBase64.orEmpty())
+    }
+    var businessName by remember(employerProfile?.businessName) {
+        mutableStateOf(employerProfile?.businessName ?: "Shree Ganesh Kirana")
+    }
+    var businessType by remember(employerProfile?.businessType) {
+        mutableStateOf(employerProfile?.businessType ?: "Kirana Store")
+    }
+    var landmark by remember(employerProfile?.landmark, user?.area) {
+        mutableStateOf(employerProfile?.landmark?.ifBlank { user?.area } ?: user?.area ?: "Wellesley Ganj")
+    }
+
+    val hireTypes = listOf(
+        "one_day" to "1-Day Shift",
+        "fixed_month" to "Specific Month",
+        "full_time" to "Full-Time"
+    )
+    var selectedHireType by remember { mutableStateOf("one_day") }
+    var durationMonths by remember { mutableStateOf(1) }
+
+    val quickRoles = listOf("Shop Helper", "Packing", "Delivery", "Telecaller", "Counter Staff")
+    var roleTitle by remember { mutableStateOf("Shop Helper") }
+
+    var payText by remember { mutableStateOf("550") }
+    var dateText by remember { mutableStateOf("Tomorrow") }
+
+    val timingOptions = listOf("Morning (8 AM–2 PM)", "Full Day (9 AM–7 PM)", "Evening (3 PM–10 PM)")
+    var selectedTiming by remember { mutableStateOf("Full Day (9 AM–7 PM)") }
+
+    val cameraLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicturePreview()
+    ) { bitmap ->
+        if (bitmap != null) {
+            scope.launch {
+                val encoded = withContext(Dispatchers.IO) {
+                    ImageCompressor.compressBitmapToBase64(bitmap)
+                }
+                shopPhotoBase64 = encoded
+            }
+        }
+    }
+
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val encoded = withContext(Dispatchers.IO) {
+                    ImageCompressor.compressUriToBase64(context, uri)
+                }
+                if (!encoded.isNullOrBlank()) {
+                    shopPhotoBase64 = encoded
+                }
+            }
+        }
+    }
+
+    val hasValidPhoto = shopPhotoBase64.isNotBlank()
+    val payUnit = if (selectedHireType == "one_day") "per_day" else "per_month"
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(OffWhiteBackground),
+        contentAlignment = Alignment.TopCenter
+    ) {
+        Column(
+            modifier = Modifier
+                .widthIn(max = 600.dp)
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            // Mandatory Shop Photo Card (* Required)
+            Card(
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = PureWhiteCard),
+                border = BorderStroke(
+                    width = 1.5.dp,
+                    color = if (hasValidPhoto) ShiftEmeraldGreen else ShiftUrgentRed
+                )
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Upload Shopfront / Workplace Photo *",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = SlateTextPrimary,
+                            fontWeight = FontWeight.Bold
+                        )
+                        if (hasValidPhoto) {
+                            ShopVerifiedBadge()
+                        } else {
+                            Surface(shape = RoundedCornerShape(6.dp), color = ShiftRedTint) {
+                                Text(
+                                    text = "* Required",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = ShiftUrgentRed,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    if (hasValidPhoto) {
+                        ShopPhotoImage(
+                            base64 = shopPhotoBase64,
+                            contentDescription = "Uploaded shop photo preview",
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(155.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                        )
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(120.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(ShiftRedTint.copy(alpha = 0.45f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.AddAPhoto,
+                                    contentDescription = "Add shop photo",
+                                    tint = ShiftUrgentRed,
+                                    modifier = Modifier.size(32.dp)
+                                )
+                                Text(
+                                    text = "Workers trust shops with real storefront photos",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = ShiftUrgentRed,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+                    }
+
+                    // Camera & Photo Picker buttons
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                try {
+                                    cameraLauncher.launch(null)
+                                } catch (_: Exception) {
+                                    // Fallback to picker if camera intent unavailable
+                                    photoPickerLauncher.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                    )
+                                }
+                            },
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("camera_photo_button")
+                        ) {
+                            Icon(Icons.Default.CameraAlt, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Camera")
+                        }
+
+                        OutlinedButton(
+                            onClick = {
+                                photoPickerLauncher.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                )
+                            },
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("gallery_photo_button")
+                        ) {
+                            Icon(Icons.Default.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Gallery")
+                        }
+                    }
+
+                    Text(
+                        text = "Or tap a verified sample shop photo:",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = SlateTextSecondary
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        DemoPhotoChip(
+                            label = "Kirana Store",
+                            modifier = Modifier.weight(1f),
+                            testTag = "demo_photo_kirana"
+                        ) {
+                            scope.launch {
+                                shopPhotoBase64 = withContext(Dispatchers.IO) {
+                                    ImageCompressor.compressDrawableToBase64(context, R.drawable.img_shop_kirana)
+                                }
+                                businessType = "Kirana Store"
+                            }
+                        }
+                        DemoPhotoChip(
+                            label = "Garment Shop",
+                            modifier = Modifier.weight(1f),
+                            testTag = "demo_photo_garments"
+                        ) {
+                            scope.launch {
+                                shopPhotoBase64 = withContext(Dispatchers.IO) {
+                                    ImageCompressor.compressDrawableToBase64(context, R.drawable.img_shop_garments)
+                                }
+                                businessType = "Bangle & Garment Shop"
+                            }
+                        }
+                        DemoPhotoChip(
+                            label = "Warehouse",
+                            modifier = Modifier.weight(1f),
+                            testTag = "demo_photo_warehouse"
+                        ) {
+                            scope.launch {
+                                shopPhotoBase64 = withContext(Dispatchers.IO) {
+                                    ImageCompressor.compressDrawableToBase64(context, R.drawable.img_shop_warehouse)
+                                }
+                                businessType = "Warehouse"
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Job Details Form Card
+            Card(
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = PureWhiteCard),
+                border = BorderStroke(1.dp, SlateBorder)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        text = "Shift Type & Role",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+
+                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                        hireTypes.forEachIndexed { index, (key, label) ->
+                            SegmentedButton(
+                                selected = selectedHireType == key,
+                                onClick = {
+                                    selectedHireType = key
+                                    payText = if (key == "one_day") "550" else "12500"
+                                    dateText = when (key) {
+                                        "one_day" -> "Tomorrow"
+                                        "fixed_month" -> "$durationMonths-Month Contract"
+                                        else -> "Immediate Joining"
+                                    }
+                                },
+                                shape = SegmentedButtonDefaults.itemShape(index = index, count = hireTypes.size),
+                                colors = SegmentedButtonDefaults.colors(
+                                    activeContainerColor = ShiftRoyalBlue,
+                                    activeContentColor = Color.White
+                                )
+                            ) {
+                                Text(label, style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                    }
+
+                    if (selectedHireType == "fixed_month") {
+                        Text(
+                            text = "Contract Duration",
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(1, 2, 3).forEach { months ->
+                                FilterChip(
+                                    selected = durationMonths == months,
+                                    onClick = {
+                                        durationMonths = months
+                                        dateText = "$months-Month Contract"
+                                    },
+                                    label = { Text("$months Month${if (months > 1) "s" else ""}") },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = ShiftRoyalBlue,
+                                        selectedLabelColor = Color.White
+                                    )
+                                )
+                            }
+                        }
+                    }
+
+                    Text(
+                        text = "Quick-Tap Role",
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        quickRoles.forEach { role ->
+                            FilterChip(
+                                selected = roleTitle == role,
+                                onClick = { roleTitle = role },
+                                label = { Text(role) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = ShiftEmeraldGreen,
+                                    selectedLabelColor = Color.White
+                                )
+                            )
+                        }
+                    }
+
+                    OutlinedTextField(
+                        value = roleTitle,
+                        onValueChange = { roleTitle = it },
+                        label = { Text("Job Role Title *") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    OutlinedTextField(
+                        value = businessName,
+                        onValueChange = { businessName = it },
+                        label = { Text("Shop / Business Name *") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = payText,
+                            onValueChange = { payText = it.filter { ch -> ch.isDigit() } },
+                            label = { Text("Pay (₹) *") },
+                            prefix = { Text("₹ ", fontWeight = FontWeight.Bold, color = ShiftEmeraldGreen) },
+                            suffix = { Text(if (payUnit == "per_day") "/ day" else "/ month") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            modifier = Modifier
+                                .weight(1.2f)
+                                .testTag("pay_amount_input")
+                        )
+
+                        OutlinedTextField(
+                            value = dateText,
+                            onValueChange = { dateText = it },
+                            label = { Text("Start Date") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+
+                    Text(
+                        text = "Shift Timing",
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        timingOptions.forEach { timing ->
+                            FilterChip(
+                                selected = selectedTiming == timing,
+                                onClick = { selectedTiming = timing },
+                                label = { Text(timing, style = MaterialTheme.typography.labelSmall) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = ShiftRoyalBlue,
+                                    selectedLabelColor = Color.White
+                                )
+                            )
+                        }
+                    }
+
+                    OutlinedTextField(
+                        value = landmark,
+                        onValueChange = { landmark = it },
+                        label = { Text("Shop Landmark / Market *") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+
+            if (!hasValidPhoto) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = ShiftRedTint
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Warning,
+                            contentDescription = "Required warning",
+                            tint = ShiftUrgentRed
+                        )
+                        Text(
+                            text = "Shop photo is mandatory — upload a real photo of your shop to post",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = ShiftUrgentRed,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            }
+
+            Button(
+                onClick = {
+                    val amount = payText.toIntOrNull() ?: if (payUnit == "per_day") 550 else 12500
+                    onPostWork(
+                        user?.phone.orEmpty(),
+                        businessName,
+                        businessType,
+                        shopPhotoBase64,
+                        roleTitle,
+                        selectedHireType,
+                        if (selectedHireType == "fixed_month") durationMonths else null,
+                        amount,
+                        payUnit,
+                        dateText,
+                        selectedTiming,
+                        landmark
+                    )
+                },
+                enabled = hasValidPhoto && !isBusy && roleTitle.trim().length >= 2 && businessName.trim().isNotEmpty(),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = ShiftRoyalBlue,
+                    contentColor = Color.White,
+                    disabledContainerColor = Color(0xFFCBD5E1),
+                    disabledContentColor = SlateTextSecondary
+                ),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(54.dp)
+                    .testTag("post_work_button")
+            ) {
+                if (isBusy) {
+                    CircularProgressIndicator(modifier = Modifier.size(22.dp), color = Color.White, strokeWidth = 2.dp)
+                } else {
+                    Text(
+                        text = "Post Work for Free",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(92.dp))
+        }
+    }
+}
+
+@Composable
+private fun DemoPhotoChip(
+    label: String,
+    testTag: String,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    OutlinedButton(
+        onClick = onClick,
+        shape = RoundedCornerShape(10.dp),
+        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
+        border = BorderStroke(1.dp, ShiftRoyalBlue.copy(alpha = 0.4f)),
+        modifier = modifier
+            .height(44.dp)
+            .testTag(testTag)
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = ShiftRoyalBlue,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+fun ApplicantsBookingsScreen(
+    employerJobsState: UiState<List<JobPosting>>,
+    applicationsState: UiState<List<JobApplication>>,
+    onUnlockContact: (applicationId: String, workerName: String, usedFallback: Boolean) -> Unit,
+    onMarkCompleted: (applicationId: String) -> Unit
+) {
+    val context = LocalContext.current
+    val activity = context as? Activity
+    var pendingUnlockApp by remember { mutableStateOf<JobApplication?>(null) }
+    var isAdLoading by remember { mutableStateOf(false) }
+
+    pendingUnlockApp?.let { app ->
+        AlertDialog(
+            onDismissRequest = { if (!isAdLoading) pendingUnlockApp = null },
+            title = {
+                Text(
+                    text = "Unlock Direct Contact (Free)",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Text(
+                    text = "Watch 1 short video ad to unlock direct Call & WhatsApp with ${app.workerName} forever.",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val targetApp = app
+                        pendingUnlockApp = null
+                        if (activity != null) {
+                            RewardedAdController.loadAndShowRewardedAd(
+                                activity = activity,
+                                onLoadingChanged = { isAdLoading = it },
+                                onRewardUnlocked = { usedFallback ->
+                                    onUnlockContact(targetApp.id, targetApp.workerName, usedFallback)
+                                }
+                            )
+                        } else {
+                            onUnlockContact(targetApp.id, targetApp.workerName, true)
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = ShiftUrgentRed)
+                ) {
+                    Text("Watch Ad & Unlock")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingUnlockApp = null }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(OffWhiteBackground),
+        contentAlignment = Alignment.TopCenter
+    ) {
+        Column(
+            modifier = Modifier
+                .widthIn(max = 600.dp)
+                .fillMaxSize()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            // Reassurance Guarantee Card
+            Card(
+                shape = RoundedCornerShape(14.dp),
+                colors = CardDefaults.cardColors(containerColor = ShiftBlueTint),
+                border = BorderStroke(1.dp, ShiftRoyalBlue.copy(alpha = 0.25f))
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Security,
+                        contentDescription = "Guarantee",
+                        tint = ShiftRoyalBlue,
+                        modifier = Modifier.size(24.dp)
+                    )
+                    Column {
+                        Text(
+                            text = "2-Hour Backup Replacement Guarantee",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = ShiftRoyalBlue,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "Verified local workers confirm 2 hours before shift start.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = SlateTextSecondary
+                        )
+                    }
+                }
+            }
+
+            val openJobsCount = (employerJobsState as? UiState.Success)?.data?.size ?: 0
+            Text(
+                text = "Applicants & Bookings ($openJobsCount Posted Jobs)",
+                style = MaterialTheme.typography.titleLarge,
+                color = SlateTextPrimary
+            )
+
+            if (isAdLoading) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                    Text("Loading short rewarded video...", style = MaterialTheme.typography.bodySmall)
+                }
+            }
+
+            when (applicationsState) {
+                is UiState.Loading -> {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(color = ShiftRoyalBlue)
+                    }
+                }
+                is UiState.Error -> {
+                    EmptyStateCard(
+                        title = "Unable to load applicants",
+                        subtitle = applicationsState.message
+                    )
+                }
+                is UiState.Success -> {
+                    if (applicationsState.data.isEmpty()) {
+                        EmptyStateCard(
+                            title = "No applicants yet",
+                            subtitle = "Post a shift in Post Work or switch to Worker mode to test applying on your shop listing."
+                        )
+                    } else {
+                        LazyColumn(
+                            contentPadding = PaddingValues(bottom = 96.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            items(applicationsState.data, key = { it.id }) { app ->
+                                ApplicantCard(
+                                    app = app,
+                                    onUnlockClick = { pendingUnlockApp = app },
+                                    onMarkCompleted = { onMarkCompleted(app.id) }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ApplicantCard(
+    app: JobApplication,
+    onUnlockClick: () -> Unit,
+    onMarkCompleted: () -> Unit
+) {
+    val context = LocalContext.current
+    Card(
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = PureWhiteCard),
+        border = BorderStroke(1.dp, SlateBorder)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = app.workerName,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "Applied for ${app.jobTitle} • ${app.workerDistanceKm} away",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = SlateTextSecondary
+                    )
+                }
+                Surface(shape = RoundedCornerShape(8.dp), color = ShiftAmberTint) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Star,
+                            contentDescription = "Rating",
+                            tint = ShiftAmberStar,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Text(
+                            text = "${app.workerRating}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color(0xFF92400E)
+                        )
+                    }
+                }
+            }
+
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (app.workerVerified) {
+                    IdVerifiedBadge()
+                }
+                if (app.status == "confirmed_morning") {
+                    Surface(shape = RoundedCornerShape(6.dp), color = ShiftGreenTint) {
+                        Text(
+                            text = "Confirmed Coming Today ✓",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ShiftEmeraldGreen,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                    }
+                } else if (app.status == "completed") {
+                    Surface(shape = RoundedCornerShape(6.dp), color = ShiftBlueTint) {
+                        Text(
+                            text = "Shift Completed ✓",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ShiftRoyalBlue,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+            }
+
+            if (app.workerSkills.isNotEmpty()) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    app.workerSkills.forEach { skill ->
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = Color(0xFFF1F5F9)
+                        ) {
+                            Text(
+                                text = skill,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = SlateTextPrimary,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            RupeePayPill(
+                payAmount = app.payAmount,
+                payUnit = app.payUnit,
+                hireType = app.hireType
+            )
+
+            if (!app.contactUnlocked) {
+                Button(
+                    onClick = onUnlockClick,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = ShiftUrgentRed,
+                        contentColor = Color.White
+                    ),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(50.dp)
+                        .testTag("watch_ad_unlock_${app.id}")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.PlayCircle,
+                        contentDescription = "Watch ad",
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Watch Ad to Unlock Call & WhatsApp (Free)",
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                }
+            } else {
+                DirectConnectRow(
+                    phone = app.workerPhone,
+                    whatsappMessage = "Namaste ${app.workerName}! Your TurantStaff application for ${app.jobTitle} at ${app.businessName} (${app.date}, ${app.shiftTiming}) is accepted. Landmark: ${app.landmark}.",
+                    context = context
+                )
+
+                if (app.status != "completed") {
+                    OutlinedButton(
+                        onClick = onMarkCompleted,
+                        border = BorderStroke(1.dp, ShiftRoyalBlue),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("mark_completed_${app.id}")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.CheckCircle,
+                            contentDescription = "Mark completed",
+                            tint = ShiftRoyalBlue,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Mark Shift Completed", color = ShiftRoyalBlue)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun MyShopScreen(
+    user: UserProfile?,
+    employerProfile: EmployerProfile?,
+    postedJobsCount: Int,
+    applicantsCount: Int,
+    isBusy: Boolean,
+    onSaveShopProfile: (
+        ownerName: String,
+        area: String,
+        phone: String,
+        businessName: String,
+        businessType: String,
+        landmark: String,
+        shopPhotoBase64: String
+    ) -> Unit,
+    onSwitchToWorker: () -> Unit,
+    onLogout: () -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    var ownerName by remember(user?.name) { mutableStateOf(user?.name.orEmpty()) }
+    var area by remember(user?.area) { mutableStateOf(user?.area ?: "Wellesley Ganj") }
+    var phone by remember(user?.phone) { mutableStateOf(user?.phone.orEmpty()) }
+    var businessName by remember(employerProfile?.businessName) {
+        mutableStateOf(employerProfile?.businessName ?: "Shree Ganesh Kirana")
+    }
+    var businessType by remember(employerProfile?.businessType) {
+        mutableStateOf(employerProfile?.businessType ?: "Kirana Store")
+    }
+    var landmark by remember(employerProfile?.landmark) {
+        mutableStateOf(employerProfile?.landmark ?: "Wellesley Ganj")
+    }
+    var shopPhotoBase64 by remember(employerProfile?.shopPhotoBase64) {
+        mutableStateOf(employerProfile?.shopPhotoBase64.orEmpty())
+    }
+
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val encoded = withContext(Dispatchers.IO) {
+                    ImageCompressor.compressUriToBase64(context, uri)
+                }
+                if (!encoded.isNullOrBlank()) shopPhotoBase64 = encoded
+            }
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(OffWhiteBackground),
+        contentAlignment = Alignment.TopCenter
+    ) {
+        Column(
+            modifier = Modifier
+                .widthIn(max = 600.dp)
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 96.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            // Stats Row
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Surface(
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(14.dp),
+                    color = PureWhiteCard,
+                    border = BorderStroke(1.dp, SlateBorder)
+                ) {
+                    Column(modifier = Modifier.padding(14.dp)) {
+                        Text("Active Jobs", style = MaterialTheme.typography.bodySmall, color = SlateTextSecondary)
+                        Text(
+                            "$postedJobsCount",
+                            style = MaterialTheme.typography.headlineMedium,
+                            color = ShiftRoyalBlue,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+                Surface(
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(14.dp),
+                    color = PureWhiteCard,
+                    border = BorderStroke(1.dp, SlateBorder)
+                ) {
+                    Column(modifier = Modifier.padding(14.dp)) {
+                        Text("Applicants", style = MaterialTheme.typography.bodySmall, color = SlateTextSecondary)
+                        Text(
+                            "$applicantsCount",
+                            style = MaterialTheme.typography.headlineMedium,
+                            color = ShiftEmeraldGreen,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+
+            // Shop Details Card
+            Card(
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = PureWhiteCard),
+                border = BorderStroke(1.dp, SlateBorder)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("My Shop Profile", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        if (shopPhotoBase64.isNotBlank()) ShopVerifiedBadge()
+                    }
+
+                    ShopPhotoImage(
+                        base64 = shopPhotoBase64,
+                        contentDescription = "Shopfront photo",
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(150.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                    )
+
+                    OutlinedButton(
+                        onClick = {
+                            photoPickerLauncher.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        },
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                    ) {
+                        Icon(Icons.Default.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Update Shopfront Photo")
+                    }
+
+                    OutlinedTextField(
+                        value = businessName,
+                        onValueChange = { businessName = it },
+                        label = { Text("Business / Shop Name *") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = businessType,
+                        onValueChange = { businessType = it },
+                        label = { Text("Business Type (e.g. Kirana, Garments)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = landmark,
+                        onValueChange = { landmark = it },
+                        label = { Text("Shop Landmark") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = ownerName,
+                        onValueChange = { ownerName = it },
+                        label = { Text("Owner Name *") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = phone,
+                        onValueChange = { phone = it },
+                        label = { Text("Shop Contact Number") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    Button(
+                        onClick = {
+                            scope.launch {
+                                val photo = shopPhotoBase64.ifBlank {
+                                    withContext(Dispatchers.IO) {
+                                        ImageCompressor.compressDrawableToBase64(context, R.drawable.img_shop_kirana)
+                                    }
+                                }
+                                shopPhotoBase64 = photo
+                                onSaveShopProfile(
+                                    ownerName.ifBlank { "Shop Owner" },
+                                    area.ifBlank { "Wellesley Ganj" },
+                                    phone,
+                                    businessName.ifBlank { "Local Shop" },
+                                    businessType.ifBlank { "Retail Shop" },
+                                    landmark.ifBlank { "Wellesley Ganj" },
+                                    photo
+                                )
+                            }
+                        },
+                        enabled = !isBusy,
+                        colors = ButtonDefaults.buttonColors(containerColor = ShiftRoyalBlue),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                    ) {
+                        Text("Save Shop Details", style = MaterialTheme.typography.labelLarge)
+                    }
+                }
+            }
+
+            OutlinedButton(
+                onClick = onSwitchToWorker,
+                border = BorderStroke(1.5.dp, ShiftEmeraldGreen),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("switch_to_worker_button")
+            ) {
+                Icon(Icons.Default.SwapHoriz, contentDescription = null, tint = ShiftEmeraldGreen)
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Switch to Worker Mode (Find Work)", color = ShiftEmeraldGreen)
+            }
+
+            OutlinedButton(
+                onClick = onLogout,
+                border = BorderStroke(1.dp, ShiftUrgentRed),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("employer_logout_button")
+            ) {
+                Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null, tint = ShiftUrgentRed)
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Logout", color = ShiftUrgentRed)
+            }
+        }
+    }
+}

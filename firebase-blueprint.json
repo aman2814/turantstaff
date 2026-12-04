@@ -1,0 +1,129 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "Core ShiftBuddy account supporting instant Employer/Worker role switching.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "description": "Firebase Auth UID" },
+        "phone": { "type": "string", "description": "Indian mobile number (+91)" },
+        "name": { "type": "string", "description": "Display name" },
+        "activeRole": { "type": "string", "enum": ["employer", "worker"], "description": "Current active mode" },
+        "area": { "type": "string", "description": "Hyper-local neighborhood e.g. Wellesley Ganj" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update" }
+      },
+      "required": ["uid", "phone", "name", "activeRole", "area", "createdAt", "updatedAt"]
+    },
+    "EmployerProfile": {
+      "title": "EmployerProfile",
+      "description": "Shopkeeper business profile with mandatory compressed Base64 shopfront photo.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "description": "Employer Firebase Auth UID" },
+        "businessName": { "type": "string", "description": "Shop or business name" },
+        "businessType": { "type": "string", "description": "Category e.g. Kirana Store, Garments, Warehouse" },
+        "landmark": { "type": "string", "description": "Hyper-local street landmark" },
+        "shopPhotoBase64": { "type": "string", "description": "Compressed JPEG Base64 shopfront photo" },
+        "photoVerified": { "type": "boolean", "description": "Shop photo verified status" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "businessName", "businessType", "landmark", "shopPhotoBase64", "photoVerified", "createdAt", "updatedAt"]
+    },
+    "WorkerProfile": {
+      "title": "WorkerProfile",
+      "description": "Worker skills, pay expectations, availability, and reliability profile.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "description": "Worker Firebase Auth UID" },
+        "skills": { "type": "array", "description": "Selected work skills" },
+        "expectedDailyPay": { "type": "integer", "description": "Expected daily wage in INR" },
+        "expectedMonthlyPay": { "type": "integer", "description": "Expected monthly salary in INR" },
+        "idVerified": { "type": "boolean", "description": "Worker ID verification status" },
+        "reliabilityScore": { "type": "number", "description": "Reliability rating 1.0 to 5.0" },
+        "availableToday": { "type": "boolean", "description": "Immediate same-day shift availability" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "skills", "expectedDailyPay", "expectedMonthlyPay", "idVerified", "reliabilityScore", "availableToday", "createdAt", "updatedAt"]
+    },
+    "Job": {
+      "title": "Job",
+      "description": "Hyper-local 1-day gig, specific-month contract, or full-time job with mandatory shop photo.",
+      "type": "object",
+      "properties": {
+        "employerId": { "type": "string", "description": "Employer Firebase Auth UID" },
+        "employerPhone": { "type": "string", "description": "Employer contact phone" },
+        "businessName": { "type": "string", "description": "Shop name" },
+        "shopPhotoBase64": { "type": "string", "description": "Mandatory compressed Base64 shop photo" },
+        "title": { "type": "string", "description": "Role title e.g. Shop Helper, Packing" },
+        "hireType": { "type": "string", "enum": ["one_day", "fixed_month", "full_time"] },
+        "durationMonths": { "type": "integer", "description": "Optional duration for fixed_month contracts" },
+        "payAmount": { "type": "integer", "description": "Pay amount in INR" },
+        "payUnit": { "type": "string", "enum": ["per_day", "per_month"] },
+        "date": { "type": "string", "description": "Shift or start date" },
+        "shiftTiming": { "type": "string", "description": "Morning / Full Day / Evening timing" },
+        "landmark": { "type": "string", "description": "Neighborhood landmark" },
+        "distanceKm": { "type": "string", "description": "Approximate local distance" },
+        "spotsLeft": { "type": "integer", "description": "Remaining open spots" },
+        "status": { "type": "string", "enum": ["open", "filled", "completed"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["employerId", "employerPhone", "businessName", "shopPhotoBase64", "title", "hireType", "payAmount", "payUnit", "date", "shiftTiming", "landmark", "distanceKm", "spotsLeft", "status", "createdAt", "updatedAt"]
+    },
+    "Application": {
+      "title": "Application",
+      "description": "Worker shift application and employer contact-unlock state.",
+      "type": "object",
+      "properties": {
+        "jobId": { "type": "string" },
+        "jobTitle": { "type": "string" },
+        "employerId": { "type": "string" },
+        "employerPhone": { "type": "string" },
+        "businessName": { "type": "string" },
+        "workerId": { "type": "string" },
+        "workerName": { "type": "string" },
+        "workerPhone": { "type": "string" },
+        "workerSkills": { "type": "array" },
+        "workerVerified": { "type": "boolean" },
+        "workerRating": { "type": "number" },
+        "workerDistanceKm": { "type": "string" },
+        "payAmount": { "type": "integer" },
+        "payUnit": { "type": "string", "enum": ["per_day", "per_month"] },
+        "hireType": { "type": "string", "enum": ["one_day", "fixed_month", "full_time"] },
+        "date": { "type": "string" },
+        "shiftTiming": { "type": "string" },
+        "landmark": { "type": "string" },
+        "status": { "type": "string", "enum": ["applied", "accepted", "confirmed_morning", "completed"] },
+        "contactUnlocked": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["jobId", "jobTitle", "employerId", "employerPhone", "businessName", "workerId", "workerName", "workerPhone", "workerSkills", "workerVerified", "workerRating", "workerDistanceKm", "payAmount", "payUnit", "hireType", "date", "shiftTiming", "landmark", "status", "contactUnlocked", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{uid}": {
+      "schema": { "$ref": "#/entities/User" },
+      "description": "Private user account and active role metadata."
+    },
+    "/employer_profiles/{uid}": {
+      "schema": { "$ref": "#/entities/EmployerProfile" },
+      "description": "Shopkeeper profile with mandatory verified shopfront photo."
+    },
+    "/worker_profiles/{uid}": {
+      "schema": { "$ref": "#/entities/WorkerProfile" },
+      "description": "Worker skills, availability, and pay preferences."
+    },
+    "/jobs/{jobId}": {
+      "schema": { "$ref": "#/entities/Job" },
+      "description": "Open and employer-owned hyper-local shift listings."
+    },
+    "/applications/{applicationId}": {
+      "schema": { "$ref": "#/entities/Application" },
+      "description": "Worker applications and rewarded-ad unlocked bookings."
+    }
+  }
+}

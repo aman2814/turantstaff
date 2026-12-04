@@ -1,0 +1,6 @@
+{
+  "name": "TurantStaff",
+  "description": "Kaam aur Staff — Dono Turant. Hyper-local Indian staffing app connecting shopkeepers with workers for 1-day shifts, monthly contracts, and ₹10k–₹15k jobs.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

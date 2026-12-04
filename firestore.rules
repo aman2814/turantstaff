@@ -1,0 +1,257 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidUser(data) {
+      return data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 &&
+             data.phone is string && data.phone.size() <= 20 &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 60 &&
+             data.activeRole in ['employer', 'worker'] &&
+             data.area is string && data.area.size() >= 1 && data.area.size() <= 80 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidEmployerProfile(data) {
+      return data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 &&
+             data.businessName is string && data.businessName.size() >= 1 && data.businessName.size() <= 80 &&
+             data.businessType is string && data.businessType.size() >= 1 && data.businessType.size() <= 60 &&
+             data.landmark is string && data.landmark.size() <= 120 &&
+             data.shopPhotoBase64 is string && data.shopPhotoBase64.size() >= 1 && data.shopPhotoBase64.size() <= 300000 &&
+             data.photoVerified is bool &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidWorkerProfile(data) {
+      return data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 &&
+             data.skills is list && data.skills.size() <= 10 &&
+             (data.skills.size() == 0 || data.skills[0] is string) &&
+             data.expectedDailyPay is int && data.expectedDailyPay >= 100 && data.expectedDailyPay <= 10000 &&
+             data.expectedMonthlyPay is int && data.expectedMonthlyPay >= 1000 && data.expectedMonthlyPay <= 200000 &&
+             data.idVerified is bool &&
+             (data.reliabilityScore is float || data.reliabilityScore is int) &&
+             data.reliabilityScore >= 1.0 && data.reliabilityScore <= 5.0 &&
+             data.availableToday is bool &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidJob(data) {
+      return data.employerId is string && data.employerId.size() >= 1 && data.employerId.size() <= 128 &&
+             data.employerPhone is string && data.employerPhone.size() <= 20 &&
+             data.businessName is string && data.businessName.size() >= 1 && data.businessName.size() <= 80 &&
+             data.shopPhotoBase64 is string && data.shopPhotoBase64.size() >= 1 && data.shopPhotoBase64.size() <= 300000 &&
+             data.title is string && data.title.size() >= 2 && data.title.size() <= 80 &&
+             data.hireType in ['one_day', 'fixed_month', 'full_time'] &&
+             (!('durationMonths' in data) || (data.durationMonths is int && data.durationMonths >= 1 && data.durationMonths <= 24)) &&
+             data.payAmount is int && data.payAmount >= 100 && data.payAmount <= 200000 &&
+             data.payUnit in ['per_day', 'per_month'] &&
+             data.date is string && data.date.size() >= 1 && data.date.size() <= 40 &&
+             data.shiftTiming is string && data.shiftTiming.size() >= 1 && data.shiftTiming.size() <= 60 &&
+             data.landmark is string && data.landmark.size() >= 1 && data.landmark.size() <= 120 &&
+             data.distanceKm is string && data.distanceKm.size() >= 1 && data.distanceKm.size() <= 20 &&
+             data.spotsLeft is int && data.spotsLeft >= 1 && data.spotsLeft <= 50 &&
+             data.status in ['open', 'filled', 'completed'] &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidApplication(data) {
+      return data.jobId is string && data.jobId.size() >= 1 && data.jobId.size() <= 128 &&
+             data.jobTitle is string && data.jobTitle.size() >= 1 && data.jobTitle.size() <= 80 &&
+             data.employerId is string && data.employerId.size() >= 1 && data.employerId.size() <= 128 &&
+             data.employerPhone is string && data.employerPhone.size() <= 20 &&
+             data.businessName is string && data.businessName.size() >= 1 && data.businessName.size() <= 80 &&
+             data.workerId is string && data.workerId.size() >= 1 && data.workerId.size() <= 128 &&
+             data.workerName is string && data.workerName.size() >= 1 && data.workerName.size() <= 60 &&
+             data.workerPhone is string && data.workerPhone.size() <= 20 &&
+             data.workerSkills is list && data.workerSkills.size() <= 10 &&
+             (data.workerSkills.size() == 0 || data.workerSkills[0] is string) &&
+             data.workerVerified is bool &&
+             (data.workerRating is float || data.workerRating is int) &&
+             data.workerRating >= 1.0 && data.workerRating <= 5.0 &&
+             data.workerDistanceKm is string && data.workerDistanceKm.size() >= 1 && data.workerDistanceKm.size() <= 20 &&
+             data.payAmount is int && data.payAmount >= 100 && data.payAmount <= 200000 &&
+             data.payUnit in ['per_day', 'per_month'] &&
+             data.hireType in ['one_day', 'fixed_month', 'full_time'] &&
+             data.date is string && data.date.size() >= 1 && data.date.size() <= 40 &&
+             data.shiftTiming is string && data.shiftTiming.size() >= 1 && data.shiftTiming.size() <= 60 &&
+             data.landmark is string && data.landmark.size() >= 1 && data.landmark.size() <= 120 &&
+             data.status in ['applied', 'accepted', 'confirmed_morning', 'completed'] &&
+             data.contactUnlocked is bool &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    match /users/{uid} {
+      allow get: if isValidId(uid) && isOwner(uid);
+      allow list: if isSignedIn() && resource.data.uid == request.auth.uid;
+
+      allow create: if isValidId(uid) &&
+                       isOwner(uid) &&
+                       incoming().uid == request.auth.uid &&
+                       incoming().keys().hasAll(['uid', 'phone', 'name', 'activeRole', 'area', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['uid', 'phone', 'name', 'activeRole', 'area', 'createdAt', 'updatedAt']) &&
+                       isValidUser(incoming());
+
+      allow update: if isValidId(uid) &&
+                       isOwner(uid) &&
+                       isValidUser(incoming()) &&
+                       incoming().uid == existing().uid &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['phone', 'name', 'activeRole', 'area', 'updatedAt']);
+
+      allow delete: if false;
+    }
+
+    match /employer_profiles/{uid} {
+      allow get: if isValidId(uid) && isOwner(uid);
+      allow list: if isSignedIn() && resource.data.uid == request.auth.uid;
+
+      allow create: if isValidId(uid) &&
+                       isOwner(uid) &&
+                       incoming().uid == request.auth.uid &&
+                       incoming().keys().hasAll(['uid', 'businessName', 'businessType', 'landmark', 'shopPhotoBase64', 'photoVerified', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['uid', 'businessName', 'businessType', 'landmark', 'shopPhotoBase64', 'photoVerified', 'createdAt', 'updatedAt']) &&
+                       isValidEmployerProfile(incoming());
+
+      allow update: if isValidId(uid) &&
+                       isOwner(uid) &&
+                       isValidEmployerProfile(incoming()) &&
+                       incoming().uid == existing().uid &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['businessName', 'businessType', 'landmark', 'shopPhotoBase64', 'photoVerified', 'updatedAt']);
+
+      allow delete: if false;
+    }
+
+    match /worker_profiles/{uid} {
+      allow get: if isValidId(uid) && isOwner(uid);
+      allow list: if isSignedIn() && resource.data.uid == request.auth.uid;
+
+      allow create: if isValidId(uid) &&
+                       isOwner(uid) &&
+                       incoming().uid == request.auth.uid &&
+                       incoming().keys().hasAll(['uid', 'skills', 'expectedDailyPay', 'expectedMonthlyPay', 'idVerified', 'reliabilityScore', 'availableToday', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['uid', 'skills', 'expectedDailyPay', 'expectedMonthlyPay', 'idVerified', 'reliabilityScore', 'availableToday', 'createdAt', 'updatedAt']) &&
+                       isValidWorkerProfile(incoming());
+
+      allow update: if isValidId(uid) &&
+                       isOwner(uid) &&
+                       isValidWorkerProfile(incoming()) &&
+                       incoming().uid == existing().uid &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['skills', 'expectedDailyPay', 'expectedMonthlyPay', 'idVerified', 'reliabilityScore', 'availableToday', 'updatedAt']);
+
+      allow delete: if false;
+    }
+
+    match /jobs/{jobId} {
+      allow get: if isSignedIn() && isValidId(jobId) &&
+                    (resource.data.status == 'open' || resource.data.employerId == request.auth.uid);
+
+      allow list: if isSignedIn() &&
+                     (resource.data.status == 'open' || resource.data.employerId == request.auth.uid);
+
+      allow create: if isSignedIn() &&
+                       isValidId(jobId) &&
+                       incoming().employerId == request.auth.uid &&
+                       incoming().keys().hasAll(['employerId', 'employerPhone', 'businessName', 'shopPhotoBase64', 'title', 'hireType', 'payAmount', 'payUnit', 'date', 'shiftTiming', 'landmark', 'distanceKm', 'spotsLeft', 'status', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['employerId', 'employerPhone', 'businessName', 'shopPhotoBase64', 'title', 'hireType', 'durationMonths', 'payAmount', 'payUnit', 'date', 'shiftTiming', 'landmark', 'distanceKm', 'spotsLeft', 'status', 'createdAt', 'updatedAt']) &&
+                       isValidJob(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(jobId) &&
+                       isValidJob(incoming()) &&
+                       existing().employerId == request.auth.uid &&
+                       existing().status != 'completed' &&
+                       incoming().employerId == existing().employerId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['status', 'spotsLeft', 'title', 'payAmount', 'payUnit', 'date', 'shiftTiming', 'landmark', 'updatedAt']);
+
+      allow delete: if isSignedIn() && isValidId(jobId) && existing().employerId == request.auth.uid;
+    }
+
+    match /applications/{applicationId} {
+      allow get: if isSignedIn() && isValidId(applicationId) &&
+                    (
+                      (resource == null && applicationId.matches('^[a-zA-Z0-9_\\-]+_' + request.auth.uid + '$')) ||
+                      (resource != null && (resource.data.workerId == request.auth.uid || resource.data.employerId == request.auth.uid))
+                    );
+
+      allow list: if isSignedIn() &&
+                     (resource.data.workerId == request.auth.uid || resource.data.employerId == request.auth.uid);
+
+      allow create: if isSignedIn() &&
+                       isValidId(applicationId) &&
+                       isValidApplication(incoming()) &&
+                       incoming().workerId == request.auth.uid &&
+                       applicationId == (incoming().jobId + '_' + request.auth.uid) &&
+                       incoming().status == 'applied' &&
+                       incoming().contactUnlocked == false &&
+                       incoming().keys().hasAll(['jobId', 'jobTitle', 'employerId', 'employerPhone', 'businessName', 'workerId', 'workerName', 'workerPhone', 'workerSkills', 'workerVerified', 'workerRating', 'workerDistanceKm', 'payAmount', 'payUnit', 'hireType', 'date', 'shiftTiming', 'landmark', 'status', 'contactUnlocked', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['jobId', 'jobTitle', 'employerId', 'employerPhone', 'businessName', 'workerId', 'workerName', 'workerPhone', 'workerSkills', 'workerVerified', 'workerRating', 'workerDistanceKm', 'payAmount', 'payUnit', 'hireType', 'date', 'shiftTiming', 'landmark', 'status', 'contactUnlocked', 'createdAt', 'updatedAt']) &&
+                       exists(/databases/$(database)/documents/jobs/$(incoming().jobId)) &&
+                       get(/databases/$(database)/documents/jobs/$(incoming().jobId)).data.status == 'open' &&
+                       get(/databases/$(database)/documents/jobs/$(incoming().jobId)).data.employerId == incoming().employerId;
+
+      allow update: if isSignedIn() &&
+                       isValidId(applicationId) &&
+                       isValidApplication(incoming()) &&
+                       existing().status != 'completed' &&
+                       incoming().jobId == existing().jobId &&
+                       incoming().workerId == existing().workerId &&
+                       incoming().employerId == existing().employerId &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         // Action 1: Employer unlocks contact after Rewarded Ad and accepts applicant
+                         (existing().employerId == request.auth.uid &&
+                          incoming().status == 'accepted' &&
+                          incoming().contactUnlocked == true &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['contactUnlocked', 'status', 'updatedAt'])) ||
+                         // Action 2: Worker confirms 2-hour morning check-in on accepted shift
+                         (existing().workerId == request.auth.uid &&
+                          existing().status == 'accepted' &&
+                          incoming().status == 'confirmed_morning' &&
+                          incoming().contactUnlocked == existing().contactUnlocked &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])) ||
+                         // Action 3: Employer marks shift completed
+                         (existing().employerId == request.auth.uid &&
+                          incoming().status == 'completed' &&
+                          incoming().contactUnlocked == existing().contactUnlocked &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+                       );
+
+      allow delete: if isSignedIn() &&
+                       isValidId(applicationId) &&
+                       existing().workerId == request.auth.uid &&
+                       existing().status == 'applied';
+    }
+  }
+}

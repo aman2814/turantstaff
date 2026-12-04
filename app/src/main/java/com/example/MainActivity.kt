@@ -1,0 +1,529 @@
+package com.example
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AddCircle
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.LocalFireDepartment
+import androidx.compose.material.icons.filled.People
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.credentials.CredentialManager
+import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import com.example.data.ShiftBuddyRepository
+import com.example.data.attemptAutoSignIn
+import com.example.data.authStateFlow
+import com.example.data.signOutUser
+import com.example.model.CuratedJobsFeed
+import com.example.model.UiState
+import com.example.model.UserProfile
+import com.example.model.WorkerFeedFilter
+import com.example.model.WorkerSortOption
+import com.example.ui.components.CurvedNavItem
+import com.example.ui.components.EmptyStateCard
+import com.example.ui.components.FilterWorkBottomSheet
+import com.example.ui.components.SortWorkBottomSheet
+import com.example.ui.components.TurantCurvedBottomNavBar
+import com.example.ui.components.TurantStaffTopHeader
+import com.example.ui.screens.ApplicantsBookingsScreen
+import com.example.ui.screens.AuthScreen
+import com.example.ui.screens.MyShopScreen
+import com.example.ui.screens.NearbyWorkScreen
+import com.example.ui.screens.PostWorkScreen
+import com.example.ui.screens.RoleSelectionScreen
+import com.example.ui.screens.TurantMascotSplash
+import com.example.ui.screens.UrgentAndMyShiftsScreen
+import com.example.ui.screens.WorkerProfileAndSettingsScreen
+import com.example.ui.theme.PureWhiteCard
+import com.example.ui.theme.ShiftBuddyTheme
+import com.example.ui.theme.ShiftRoyalBlue
+import com.example.util.AdMobConfig
+import com.example.viewmodel.ShiftBuddyViewModel
+import com.google.firebase.Firebase
+import com.google.firebase.auth.auth
+import com.google.firebase.firestore.FirebaseFirestore
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        AdMobConfig.initialize(applicationContext)
+        setContent {
+            ShiftBuddyTheme {
+                TurantStaffRootApp()
+            }
+        }
+    }
+}
+
+private object WorkerRoutes {
+    const val HOME = "worker_home"
+    const val URGENT_SHIFTS = "worker_urgent_shifts"
+    const val PROFILE_SETTINGS = "worker_profile_settings"
+}
+
+private object EmployerRoutes {
+    const val POST_WORK = "employer_post_work"
+    const val APPLICANTS = "employer_applicants"
+    const val SHOP_SETTINGS = "employer_shop_settings"
+}
+
+@Composable
+fun TurantStaffRootApp() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val credentialManager = remember(context) { CredentialManager.create(context) }
+    val auth = Firebase.auth
+    val currentUser by auth.authStateFlow().collectAsStateWithLifecycle(initialValue = auth.currentUser)
+    var showSplash by rememberSaveable { mutableStateOf(true) }
+
+    LaunchedEffect(Unit) {
+        if (auth.currentUser == null) {
+            attemptAutoSignIn(
+                context = context,
+                credentialManager = credentialManager,
+                onAuthSuccess = {},
+                onUnauthenticated = {},
+                scope = scope
+            )
+        }
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        val user = currentUser
+        if (user == null) {
+            AuthScreen(onAuthSuccess = {})
+        } else {
+            val uid = user.uid
+            key(uid) {
+                AuthenticatedTurantStaffShell(
+                    currentUserId = uid,
+                    authPhone = user.phoneNumber.orEmpty(),
+                    onLogout = {
+                        signOutUser(credentialManager = credentialManager, scope = scope)
+                    }
+                )
+            }
+        }
+
+        AnimatedVisibility(
+            visible = showSplash,
+            enter = fadeIn(),
+            exit = fadeOut()
+        ) {
+            TurantMascotSplash(onDismiss = { showSplash = false })
+        }
+    }
+}
+
+@Composable
+private fun AuthenticatedTurantStaffShell(
+    currentUserId: String,
+    authPhone: String,
+    onLogout: () -> Unit
+) {
+    val context = LocalContext.current
+    val viewModel: ShiftBuddyViewModel = viewModel(
+        key = currentUserId,
+        factory = viewModelFactory {
+            initializer {
+                val app = checkNotNull(this[APPLICATION_KEY])
+                val databaseId = app.getString(R.string.firestore_database_id)
+                val db = FirebaseFirestore.getInstance(databaseId)
+                ShiftBuddyViewModel(ShiftBuddyRepository(db), currentUserId)
+            }
+        }
+    )
+
+    val userState by viewModel.userState.collectAsStateWithLifecycle()
+    val employerProfile by viewModel.employerProfileState.collectAsStateWithLifecycle()
+    val workerProfile by viewModel.workerProfileState.collectAsStateWithLifecycle()
+    val curatedFeedState by viewModel.curatedFeedState.collectAsStateWithLifecycle()
+    val appliedJobIds by viewModel.appliedJobIds.collectAsStateWithLifecycle()
+    val hasActiveFilters by viewModel.hasActiveFilters.collectAsStateWithLifecycle()
+    val employerJobsState by viewModel.employerJobsState.collectAsStateWithLifecycle()
+    val workerAppsState by viewModel.workerApplicationsState.collectAsStateWithLifecycle()
+    val employerAppsState by viewModel.employerApplicationsState.collectAsStateWithLifecycle()
+    val selectedFilter by viewModel.selectedFilter.collectAsStateWithLifecycle()
+    val selectedSkillsFilter by viewModel.selectedSkillsFilter.collectAsStateWithLifecycle()
+    val selectedSort by viewModel.selectedSort.collectAsStateWithLifecycle()
+    val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
+    val actionMessage by viewModel.actionMessage.collectAsStateWithLifecycle()
+    val isBusy by viewModel.isBusy.collectAsStateWithLifecycle()
+
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(actionMessage) {
+        val msg = actionMessage
+        if (!msg.isNullOrBlank()) {
+            snackbarHostState.showSnackbar(msg)
+            viewModel.clearActionMessage()
+        }
+    }
+
+    LaunchedEffect(currentUserId) {
+        viewModel.seedDemoJobsOnce(context, authPhone)
+    }
+
+    when (val uState = userState) {
+        is UiState.Loading -> {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(color = ShiftRoyalBlue)
+            }
+        }
+        is UiState.Error -> {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(20.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                EmptyStateCard(
+                    title = "Account Sync Error",
+                    subtitle = uState.message
+                )
+            }
+        }
+        is UiState.Success -> {
+            val userProfile = uState.data
+            if (userProfile == null) {
+                RoleSelectionScreen(
+                    isBusy = isBusy,
+                    onCreateProfile = { name, phone, role, area ->
+                        viewModel.createUserProfile(name, phone, role, area)
+                    }
+                )
+            } else {
+                TurantThreeTabShell(
+                    userProfile = userProfile,
+                    employerProfile = employerProfile,
+                    workerProfile = workerProfile,
+                    curatedFeedState = curatedFeedState,
+                    appliedJobIds = appliedJobIds,
+                    hasActiveFilters = hasActiveFilters,
+                    employerJobsState = employerJobsState,
+                    workerAppsState = workerAppsState,
+                    employerAppsState = employerAppsState,
+                    selectedFilter = selectedFilter,
+                    selectedSkillsFilter = selectedSkillsFilter,
+                    selectedSort = selectedSort,
+                    searchQuery = searchQuery,
+                    isBusy = isBusy,
+                    snackbarHostState = snackbarHostState,
+                    viewModel = viewModel,
+                    onLogout = onLogout
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TurantThreeTabShell(
+    userProfile: UserProfile,
+    employerProfile: com.example.model.EmployerProfile?,
+    workerProfile: com.example.model.WorkerProfile?,
+    curatedFeedState: UiState<CuratedJobsFeed>,
+    appliedJobIds: Set<String>,
+    hasActiveFilters: Boolean,
+    employerJobsState: UiState<List<com.example.model.JobPosting>>,
+    workerAppsState: UiState<List<com.example.model.JobApplication>>,
+    employerAppsState: UiState<List<com.example.model.JobApplication>>,
+    selectedFilter: WorkerFeedFilter,
+    selectedSkillsFilter: Set<String>,
+    selectedSort: WorkerSortOption,
+    searchQuery: String,
+    isBusy: Boolean,
+    snackbarHostState: SnackbarHostState,
+    viewModel: ShiftBuddyViewModel,
+    onLogout: () -> Unit
+) {
+    val activeRole = userProfile.activeRole
+    val isEmployer = activeRole == "employer"
+
+    val workerNavItems = remember {
+        listOf(
+            CurvedNavItem(
+                label = "Home",
+                icon = Icons.Filled.Home,
+                testTag = "nav_home"
+            ),
+            CurvedNavItem(
+                label = "Urgent & Shifts",
+                icon = Icons.Filled.LocalFireDepartment,
+                testTag = "nav_urgent_shifts"
+            ),
+            CurvedNavItem(
+                label = "Profile & Settings",
+                icon = Icons.Filled.Settings,
+                testTag = "nav_profile_settings"
+            )
+        )
+    }
+
+    val employerNavItems = remember {
+        listOf(
+            CurvedNavItem(
+                label = "Post Work",
+                icon = Icons.Filled.AddCircle,
+                testTag = "nav_post_work"
+            ),
+            CurvedNavItem(
+                label = "Applicants",
+                icon = Icons.Filled.People,
+                testTag = "nav_applicants"
+            ),
+            CurvedNavItem(
+                label = "Shop & Settings",
+                icon = Icons.Filled.Settings,
+                testTag = "nav_shop_settings"
+            )
+        )
+    }
+
+    key(activeRole) {
+        val navController = rememberNavController()
+        val navBackStackEntry by navController.currentBackStackEntryAsState()
+        val currentRoute = navBackStackEntry?.destination?.route
+        val startRoute = if (isEmployer) EmployerRoutes.POST_WORK else WorkerRoutes.HOME
+        val routeList = if (isEmployer) {
+            listOf(EmployerRoutes.POST_WORK, EmployerRoutes.APPLICANTS, EmployerRoutes.SHOP_SETTINGS)
+        } else {
+            listOf(WorkerRoutes.HOME, WorkerRoutes.URGENT_SHIFTS, WorkerRoutes.PROFILE_SETTINGS)
+        }
+        val selectedIndex = routeList.indexOf(currentRoute).let { if (it >= 0) it else 0 }
+
+        var showFilterSheet by remember { mutableStateOf(false) }
+        var showSortSheet by remember { mutableStateOf(false) }
+
+        BackHandler(enabled = currentRoute != null && currentRoute != startRoute) {
+            navController.navigate(startRoute) {
+                popUpTo(startRoute) { inclusive = false }
+                launchSingleTop = true
+            }
+        }
+
+        val activeFilterCount = (if (selectedFilter != WorkerFeedFilter.ALL) 1 else 0) + selectedSkillsFilter.size
+
+        if (showFilterSheet) {
+            FilterWorkBottomSheet(
+                currentWorkType = selectedFilter,
+                currentSkills = selectedSkillsFilter,
+                onApply = { workType, skills ->
+                    viewModel.applyFilters(workType, skills)
+                },
+                onReset = {
+                    viewModel.resetFilters()
+                },
+                onDismiss = { showFilterSheet = false }
+            )
+        }
+
+        if (showSortSheet) {
+            SortWorkBottomSheet(
+                currentSort = selectedSort,
+                onSelectSort = viewModel::setSortOption,
+                onDismiss = { showSortSheet = false }
+            )
+        }
+
+        val navItems = if (isEmployer) employerNavItems else workerNavItems
+
+        Box(modifier = Modifier.fillMaxSize()) {
+            Scaffold(
+                containerColor = PureWhiteCard,
+                snackbarHost = {
+                    SnackbarHost(
+                        hostState = snackbarHostState,
+                        modifier = Modifier
+                            .navigationBarsPadding()
+                            .padding(bottom = 82.dp)
+                    )
+                },
+                topBar = {
+                    if (!isEmployer) {
+                        when (currentRoute) {
+                            WorkerRoutes.URGENT_SHIFTS -> TurantStaffTopHeader(
+                                subtitleLabel = "Urgent & My Shifts"
+                            )
+                            WorkerRoutes.PROFILE_SETTINGS -> TurantStaffTopHeader(
+                                centeredWordmark = true
+                            )
+                            else -> TurantStaffTopHeader()
+                        }
+                    } else {
+                        val empSubtitle = when (currentRoute) {
+                            EmployerRoutes.APPLICANTS -> "Applicants"
+                            EmployerRoutes.SHOP_SETTINGS -> "My Shop & Mode"
+                            else -> "Hire Local Staff"
+                        }
+                        TurantStaffTopHeader(subtitleLabel = empSubtitle)
+                    }
+                }
+            ) { innerPadding ->
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(top = innerPadding.calculateTopPadding())
+                ) {
+                    if (!isEmployer) {
+                        NavHost(
+                            navController = navController,
+                            startDestination = WorkerRoutes.HOME
+                        ) {
+                            composable(WorkerRoutes.HOME) {
+                                NearbyWorkScreen(
+                                    userArea = userProfile.area,
+                                    searchQuery = searchQuery,
+                                    curatedFeedState = curatedFeedState,
+                                    appliedJobIds = appliedJobIds,
+                                    selectedFilter = selectedFilter,
+                                    selectedSort = selectedSort,
+                                    activeFilterCount = activeFilterCount,
+                                    hasActiveFilters = hasActiveFilters,
+                                    isBusy = isBusy,
+                                    onSearchQueryChange = viewModel::setSearchQuery,
+                                    onToggleWorkTypeFilter = viewModel::toggleWorkTypeFilter,
+                                    onOpenFilterSheet = { showFilterSheet = true },
+                                    onOpenSortSheet = { showSortSheet = true },
+                                    onResetFilters = viewModel::resetFilters,
+                                    onApplyJob = viewModel::applyToJob
+                                )
+                            }
+                            composable(WorkerRoutes.URGENT_SHIFTS) {
+                                UrgentAndMyShiftsScreen(
+                                    urgentJobsState = curatedFeedState,
+                                    applicationsState = workerAppsState,
+                                    appliedJobIds = appliedJobIds,
+                                    isBusy = isBusy,
+                                    onApplyJob = viewModel::applyToJob,
+                                    onConfirmMorningCheckIn = viewModel::confirmMorningCheckIn
+                                )
+                            }
+                            composable(WorkerRoutes.PROFILE_SETTINGS) {
+                                WorkerProfileAndSettingsScreen(
+                                    user = userProfile,
+                                    workerProfile = workerProfile,
+                                    isBusy = isBusy,
+                                    onSaveProfile = viewModel::updateWorkerProfile,
+                                    onToggleAvailableToday = viewModel::toggleAvailableToday,
+                                    onSwitchToEmployer = { viewModel.switchRole("employer") },
+                                    onLogout = onLogout
+                                )
+                            }
+                        }
+                    } else {
+                        NavHost(
+                            navController = navController,
+                            startDestination = EmployerRoutes.POST_WORK
+                        ) {
+                            composable(EmployerRoutes.POST_WORK) {
+                                PostWorkScreen(
+                                    user = userProfile,
+                                    employerProfile = employerProfile,
+                                    isBusy = isBusy,
+                                    onPostWork = { phone, biz, type, photo, title, hireType, months, pay, unit, date, timing, landmark ->
+                                        viewModel.postJob(
+                                            employerPhone = phone,
+                                            businessName = biz,
+                                            businessType = type,
+                                            shopPhotoBase64 = photo,
+                                            title = title,
+                                            hireType = hireType,
+                                            durationMonths = months,
+                                            payAmount = pay,
+                                            payUnit = unit,
+                                            date = date,
+                                            shiftTiming = timing,
+                                            landmark = landmark,
+                                            onPosted = {
+                                                navController.navigate(EmployerRoutes.APPLICANTS) {
+                                                    popUpTo(EmployerRoutes.POST_WORK) { saveState = true }
+                                                    launchSingleTop = true
+                                                }
+                                            }
+                                        )
+                                    }
+                                )
+                            }
+                            composable(EmployerRoutes.APPLICANTS) {
+                                ApplicantsBookingsScreen(
+                                    employerJobsState = employerJobsState,
+                                    applicationsState = employerAppsState,
+                                    onUnlockContact = viewModel::unlockApplicantContact,
+                                    onMarkCompleted = viewModel::markShiftCompleted
+                                )
+                            }
+                            composable(EmployerRoutes.SHOP_SETTINGS) {
+                                val jobsCount = (employerJobsState as? UiState.Success)?.data?.size ?: 0
+                                val appsCount = (employerAppsState as? UiState.Success)?.data?.size ?: 0
+                                MyShopScreen(
+                                    user = userProfile,
+                                    employerProfile = employerProfile,
+                                    postedJobsCount = jobsCount,
+                                    applicantsCount = appsCount,
+                                    isBusy = isBusy,
+                                    onSaveShopProfile = viewModel::saveShopProfile,
+                                    onSwitchToWorker = { viewModel.switchRole("worker") },
+                                    onLogout = onLogout
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Floating Animated Curved Cutout Bottom Navigation Bar (3 Tabs)
+            TurantCurvedBottomNavBar(
+                items = navItems,
+                selectedIndex = selectedIndex,
+                onSelect = { index ->
+                    val targetRoute = routeList[index]
+                    if (currentRoute != targetRoute) {
+                        navController.navigate(targetRoute) {
+                            popUpTo(startRoute) { saveState = true }
+                            launchSingleTop = true
+                            restoreState = true
+                        }
+                    }
+                },
+                modifier = Modifier.align(Alignment.BottomCenter)
+            )
+        }
+    }
+}

@@ -1,0 +1,135 @@
+package com.example.model
+
+import androidx.annotation.Keep
+import androidx.compose.runtime.Immutable
+import com.google.firebase.Timestamp
+import com.google.firebase.firestore.DocumentId
+import com.google.firebase.firestore.IgnoreExtraProperties
+import com.google.firebase.firestore.ServerTimestamp
+
+sealed interface UiState<out T> {
+    data object Loading : UiState<Nothing>
+    data class Success<T>(val data: T) : UiState<T>
+    data class Error(val message: String) : UiState<Nothing>
+}
+
+@Immutable
+@Keep
+@IgnoreExtraProperties
+data class UserProfile(
+    @DocumentId val id: String = "",
+    val uid: String = "",
+    val phone: String = "",
+    val name: String = "",
+    val activeRole: String = "worker", // "employer" | "worker"
+    val area: String = "Wellesley Ganj",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Immutable
+@Keep
+@IgnoreExtraProperties
+data class EmployerProfile(
+    @DocumentId val id: String = "",
+    val uid: String = "",
+    val businessName: String = "",
+    val businessType: String = "Kirana Store",
+    val landmark: String = "",
+    val shopPhotoBase64: String = "",
+    val photoVerified: Boolean = true,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Immutable
+@Keep
+@IgnoreExtraProperties
+data class WorkerProfile(
+    @DocumentId val id: String = "",
+    val uid: String = "",
+    val skills: List<String> = emptyList(),
+    val expectedDailyPay: Int = 550,
+    val expectedMonthlyPay: Int = 12500,
+    val idVerified: Boolean = true,
+    val reliabilityScore: Double = 4.9,
+    val availableToday: Boolean = true,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Immutable
+@Keep
+@IgnoreExtraProperties
+data class JobPosting(
+    @DocumentId val id: String = "",
+    val employerId: String = "",
+    val employerPhone: String = "",
+    val businessName: String = "",
+    val shopPhotoBase64: String = "",
+    val title: String = "",
+    val hireType: String = "one_day", // "one_day" | "fixed_month" | "full_time"
+    val durationMonths: Int? = null,
+    val payAmount: Int = 500,
+    val payUnit: String = "per_day", // "per_day" | "per_month"
+    val date: String = "Today",
+    val shiftTiming: String = "9 AM - 6 PM",
+    val landmark: String = "Wellesley Ganj",
+    val distanceKm: String = "0.8 km",
+    val spotsLeft: Int = 1,
+    val status: String = "open", // "open" | "filled" | "completed"
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Immutable
+@Keep
+@IgnoreExtraProperties
+data class JobApplication(
+    @DocumentId val id: String = "",
+    val jobId: String = "",
+    val jobTitle: String = "",
+    val employerId: String = "",
+    val employerPhone: String = "",
+    val businessName: String = "",
+    val workerId: String = "",
+    val workerName: String = "",
+    val workerPhone: String = "",
+    val workerSkills: List<String> = emptyList(),
+    val workerVerified: Boolean = true,
+    val workerRating: Double = 4.9,
+    val workerDistanceKm: String = "0.9 km",
+    val payAmount: Int = 500,
+    val payUnit: String = "per_day",
+    val hireType: String = "one_day",
+    val date: String = "Today",
+    val shiftTiming: String = "9 AM - 6 PM",
+    val landmark: String = "Wellesley Ganj",
+    val status: String = "applied", // "applied" | "accepted" | "confirmed_morning" | "completed"
+    val contactUnlocked: Boolean = false,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+enum class WorkerFeedFilter(val label: String) {
+    ALL("All Work"),
+    ONE_DAY("1-Day Cash"),
+    SPECIFIC_MONTH("Specific Month"),
+    MONTHLY("Monthly"),
+    MONTHLY_10K_15K("₹10k–15k Monthly")
+}
+
+enum class WorkerSortOption(val label: String) {
+    RECOMMENDED("Recommended"),
+    HIGHEST_PAY("Highest Pay"),
+    NEAREST("Nearest First"),
+    ONE_DAY_FIRST("1-Day Urgent First")
+}
+
+@Immutable
+data class CuratedJobsFeed(
+    val allFilteredJobs: List<JobPosting> = emptyList(),
+    val urgentShifts: List<JobPosting> = emptyList(),
+    val nearbyShops: List<JobPosting> = emptyList(),
+    val monthlyJobs: List<JobPosting> = emptyList()
+)

@@ -1,0 +1,21 @@
+<resources>
+    <string name="app_name">TurantStaff</string>
+    <string name="tagline">Kaam aur Staff — Dono Turant.</string>
+    <string name="default_area">Wellesley Ganj</string>
+    <string name="area_radius_badge">Wellesley Ganj • 2 km</string>
+    <string name="role_employer">Employer</string>
+    <string name="role_worker">Worker</string>
+    <string name="available_today">Available Today</string>
+    <string name="shop_photo_verified">Shop Photo Verified ✓</string>
+    <string name="id_verified">ID Verified</string>
+    <string name="apply_free">Apply Free</string>
+    <string name="applied_check">Applied ✓</string>
+    <string name="watch_ad_unlock">Watch Ad to Unlock Call &amp; WhatsApp (Free)</string>
+    <string name="whatsapp_label">WhatsApp</string>
+    <string name="call_now_label">Call Now</string>
+    <string name="morning_checkin_btn">2-Hr Morning Check-In: Confirm I\'m Coming</string>
+    <string name="post_work_free">Post Work for Free</string>
+    <string name="shop_photo_required_error">Shop photo is mandatory — upload a real photo of your shop to post</string>
+    <string name="backup_guarantee_title">2-Hour Backup Replacement Guarantee</string>
+    <string name="backup_guarantee_desc">If an accepted worker cancels before shift start, TurantStaff instantly alerts nearby verified workers at no extra cost.</string>
+</resources>
