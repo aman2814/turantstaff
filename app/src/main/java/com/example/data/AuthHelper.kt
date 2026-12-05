@@ -21,7 +21,10 @@ import com.google.firebase.FirebaseTooManyRequestsException
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseAuthException
 import com.google.firebase.auth.FirebaseAuthInvalidCredentialsException
+import com.google.firebase.auth.FirebaseAuthInvalidUserException
 import com.google.firebase.auth.FirebaseAuthMissingActivityForRecaptchaException
+import com.google.firebase.auth.FirebaseAuthUserCollisionException
+import com.google.firebase.auth.FirebaseAuthWeakPasswordException
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.auth.PhoneAuthCredential
@@ -196,40 +199,113 @@ suspend fun verifyIndianPhoneOtp(
     Result.failure(IllegalStateException(mapPhoneAuthError(e), e))
 }
 
+suspend fun signInWithEmail(
+    email: String,
+    password: String
+): Result<Unit> = try {
+    val cleanEmail = email.trim()
+    require(cleanEmail.contains("@") && cleanEmail.contains(".")) {
+        "Please enter a valid email address."
+    }
+    require(password.length >= 6) {
+        "Password must be at least 6 characters."
+    }
+    Firebase.auth.signInWithEmailAndPassword(cleanEmail, password).await()
+    Result.success(Unit)
+} catch (e: Exception) {
+    Log.w("Auth", "Email sign-in failed: ${e.message}", e)
+    Result.failure(IllegalStateException(mapEmailAuthError(e), e))
+}
+
+suspend fun registerWithEmail(
+    email: String,
+    password: String
+): Result<Unit> = try {
+    val cleanEmail = email.trim()
+    require(cleanEmail.contains("@") && cleanEmail.contains(".")) {
+        "Please enter a valid email address."
+    }
+    require(password.length >= 6) {
+        "Password must be at least 6 characters."
+    }
+    Firebase.auth.createUserWithEmailAndPassword(cleanEmail, password).await()
+    Result.success(Unit)
+} catch (e: Exception) {
+    Log.w("Auth", "Email sign-up failed: ${e.message}", e)
+    Result.failure(IllegalStateException(mapEmailAuthError(e), e))
+}
+
+internal fun mapEmailAuthError(e: Exception): String {
+    if (e is IllegalArgumentException) {
+        return e.message ?: "Please check your email and password."
+    }
+    if (e is FirebaseNetworkException) {
+        return "No internet connection. Please check your network and try again."
+    }
+    if (e is FirebaseAuthWeakPasswordException) {
+        return "Password is too weak. Please use at least 6 characters."
+    }
+    if (e is FirebaseAuthInvalidUserException) {
+        return "No account found with this email. Switch to Create Account below."
+    }
+    if (e is FirebaseAuthUserCollisionException) {
+        return "An account with this email already exists. Switch to Sign In."
+    }
+    if (e is FirebaseAuthException) {
+        return when (e.errorCode) {
+            "ERROR_INVALID_EMAIL" -> "Please enter a valid email address."
+            "ERROR_WRONG_PASSWORD", "ERROR_INVALID_CREDENTIAL" ->
+                "Incorrect email or password. If you are new, tap Create Account."
+            "ERROR_USER_NOT_FOUND" ->
+                "No account found with this email. Tap Create Account below."
+            "ERROR_EMAIL_ALREADY_IN_USE" ->
+                "This email is already registered. Tap Sign In instead."
+            "ERROR_OPERATION_NOT_ALLOWED" ->
+                "Email/Password login is not enabled yet. Please use Continue with Google above."
+            "ERROR_TOO_MANY_REQUESTS" ->
+                "Too many attempts. Please wait a moment or use Continue with Google."
+            else -> e.localizedMessage?.takeIf { it.isNotBlank() }
+                ?: "Email sign-in failed. Please try again."
+        }
+    }
+    return e.localizedMessage?.takeIf { it.isNotBlank() }
+        ?: "Email sign-in failed. Please try again."
+}
+
 internal fun mapPhoneAuthError(e: Exception): String {
     if (e is FirebaseNetworkException) {
         return "No internet connection. Please check your network and try again."
     }
     if (e is FirebaseTooManyRequestsException) {
-        return "Too many OTP requests from this device. Please wait a few minutes or use Sign in with Google below."
+        return "Too many OTP requests from this device. Please wait a few minutes or use Continue with Google above."
     }
     if (e is FirebaseAuthMissingActivityForRecaptchaException) {
-        return "Could not launch verification check. Please reopen the screen or use Sign in with Google below."
+        return "Could not launch verification check. Please reopen the screen or use Continue with Google above."
     }
     if (e is FirebaseAuthException) {
         return when (e.errorCode) {
             "ERROR_INVALID_PHONE_NUMBER" ->
                 "Invalid mobile number. Please enter a valid 10-digit +91 number."
             "ERROR_INVALID_VERIFICATION_CODE" ->
-                "Incorrect 6-digit OTP. Please check your SMS and try again."
+                "Incorrect 6-digit OTP. Test numbers use 123456."
             "ERROR_SESSION_EXPIRED" ->
                 "This OTP has expired. Tap Resend OTP to get a new code."
             "ERROR_QUOTA_EXCEEDED", "ERROR_TOO_MANY_REQUESTS" ->
-                "SMS OTP limit reached for now. Please wait a few minutes or use Sign in with Google below."
+                "Test OTP limit reached for now. Please use Continue with Google or Email above."
             "ERROR_OPERATION_NOT_ALLOWED" ->
-                "Phone OTP sign-in is not enabled on this project yet. Please use Sign in with Google below."
+                "Phone OTP is not enabled on this project. Please use Continue with Google or Email above."
             "ERROR_APP_NOT_AUTHORIZED", "ERROR_MISSING_CLIENT_IDENTIFIER", "ERROR_CAPTCHA_CHECK_FAILED" ->
-                "Phone verification check could not complete on this device. Please try again or use Sign in with Google below."
+                "Phone verification check could not complete on this device. Please use Continue with Google or Email above."
             else ->
                 e.localizedMessage?.takeIf { it.isNotBlank() }
-                    ?: "Phone verification failed. Please try again or use Sign in with Google below."
+                    ?: "Phone verification failed. Please use Continue with Google or Email above."
         }
     }
     if (e is FirebaseAuthInvalidCredentialsException) {
         return "Invalid phone number or OTP code. Please check and try again."
     }
     return e.localizedMessage?.takeIf { it.isNotBlank() }
-        ?: "Phone verification failed. Please try again or use Sign in with Google below."
+        ?: "Phone verification failed. Please use Continue with Google or Email above."
 }
 
 fun signOutUser(

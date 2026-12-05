@@ -71,7 +71,7 @@ test("Users collection: owner create/update succeeds; cross-user and immutable m
   await assertSucceeds(
     empDb.collection("users").doc(EMPLOYER_UID).set({
       uid: EMPLOYER_UID,
-      phone: "+919876543210",
+      phone: "",
       name: "Ramesh Gupta",
       activeRole: "employer",
       area: "Wellesley Ganj",
@@ -80,10 +80,30 @@ test("Users collection: owner create/update succeeds; cross-user and immutable m
     })
   );
 
-  // Switch activeRole cleanly
+  // Post-login 1-field Mobile / WhatsApp number update succeeds
+  await assertSucceeds(
+    empDb.collection("users").doc(EMPLOYER_UID).update({
+      phone: "+919876543210",
+      updatedAt: pastDate(1500),
+    })
+  );
+
+  // Update location + switch activeRole cleanly
   await assertSucceeds(
     empDb.collection("users").doc(EMPLOYER_UID).update({
       activeRole: "worker",
+      area: "Wellesley Ganj",
+      locality: "Wellesley Ganj",
+      latitude: 25.1460,
+      longitude: 82.5690,
+      updatedAt: pastDate(1000),
+    })
+  );
+
+  // Reject out-of-bounds coordinates
+  await assertFails(
+    empDb.collection("users").doc(EMPLOYER_UID).update({
+      latitude: 120.0,
       updatedAt: pastDate(1000),
     })
   );
@@ -106,9 +126,10 @@ test("Users collection: owner create/update succeeds; cross-user and immutable m
   );
 });
 
-test("Employer and worker profiles enforce ownership and mandatory shopPhotoBase64", async () => {
+test("Employer and worker profiles enforce ownership, location fields, and availableToday discovery", async () => {
   const empDb = testEnv.authenticatedContext(EMPLOYER_UID).firestore();
   const workerDb = testEnv.authenticatedContext(WORKER_UID).firestore();
+  const otherDb = testEnv.authenticatedContext(OTHER_UID).firestore();
   const created = pastDate(10000);
 
   // Blank shopPhotoBase64 fails
@@ -125,7 +146,7 @@ test("Employer and worker profiles enforce ownership and mandatory shopPhotoBase
     })
   );
 
-  // Valid shopPhotoBase64 succeeds
+  // Valid shopPhotoBase64 + coordinates succeed
   await assertSucceeds(
     empDb.collection("employer_profiles").doc(EMPLOYER_UID).set({
       uid: EMPLOYER_UID,
@@ -134,28 +155,53 @@ test("Employer and worker profiles enforce ownership and mandatory shopPhotoBase
       landmark: "Near Clock Tower",
       shopPhotoBase64: "data_base64_sample_jpeg",
       photoVerified: true,
+      latitude: 25.1460,
+      longitude: 82.5690,
+      locality: "Wellesley Ganj",
       createdAt: created,
       updatedAt: created,
     })
   );
 
-  // Worker profile valid
+  // Worker profile valid with displayName + location
   await assertSucceeds(
     workerDb.collection("worker_profiles").doc(WORKER_UID).set({
       uid: WORKER_UID,
+      displayName: "Vikram Verma",
       skills: ["Packing", "Shop Helper"],
       expectedDailyPay: 550,
       expectedMonthlyPay: 12500,
       idVerified: true,
       reliabilityScore: 4.9,
       availableToday: true,
+      latitude: 25.1415,
+      longitude: 82.5625,
+      locality: "Teliyaganj",
       createdAt: created,
       updatedAt: created,
     })
   );
 
-  // Cross-user read fails
-  await assertFails(empDb.collection("worker_profiles").doc(WORKER_UID).get());
+  // Private unavailable worker profile cannot be read by another user
+  await assertSucceeds(
+    otherDb.collection("worker_profiles").doc(OTHER_UID).set({
+      uid: OTHER_UID,
+      displayName: "Offline Worker",
+      skills: ["Delivery"],
+      expectedDailyPay: 500,
+      expectedMonthlyPay: 12000,
+      idVerified: true,
+      reliabilityScore: 4.8,
+      availableToday: false,
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  // Employer aligned query for availableToday == true succeeds; reading unavailable profile fails
+  await assertSucceeds(empDb.collection("worker_profiles").where("availableToday", "==", true).get());
+  await assertFails(empDb.collection("worker_profiles").doc(OTHER_UID).get());
+  await assertFails(empDb.collection("worker_profiles").get());
   await assertFails(workerDb.collection("employer_profiles").doc(EMPLOYER_UID).get());
 });
 
@@ -186,7 +232,7 @@ test("Jobs collection: shop photo required, aligned queries succeed, unfiltered 
     })
   );
 
-  // Valid 1-day job (durationMonths omitted) succeeds
+  // Valid 1-day job (durationMonths omitted) + location fields succeeds
   await assertSucceeds(
     empDb.collection("jobs").doc("job_1").set({
       employerId: EMPLOYER_UID,
@@ -201,6 +247,9 @@ test("Jobs collection: shop photo required, aligned queries succeed, unfiltered 
       shiftTiming: "9 AM - 6 PM",
       landmark: "Wellesley Ganj",
       distanceKm: "0.8 km",
+      latitude: 25.1460,
+      longitude: 82.5690,
+      locality: "Wellesley Ganj",
       spotsLeft: 1,
       status: "open",
       createdAt: created,
@@ -208,7 +257,7 @@ test("Jobs collection: shop photo required, aligned queries succeed, unfiltered 
     })
   );
 
-  // Valid fixed_month job (with durationMonths) succeeds
+  // Valid fixed_month job (with durationMonths, active status, createdAtMillis) succeeds
   await assertSucceeds(
     empDb.collection("jobs").doc("job_2").set({
       employerId: EMPLOYER_UID,
@@ -225,14 +274,16 @@ test("Jobs collection: shop photo required, aligned queries succeed, unfiltered 
       landmark: "Wellesley Ganj",
       distanceKm: "1.1 km",
       spotsLeft: 2,
-      status: "open",
+      status: "active",
+      createdAtMillis: Date.now(),
       createdAt: created,
       updatedAt: created,
     })
   );
 
-  // Worker open-jobs query succeeds; unfiltered query fails
+  // Worker open/active-jobs queries succeed; unfiltered query fails
   await assertSucceeds(workerDb.collection("jobs").where("status", "==", "open").get());
+  await assertSucceeds(workerDb.collection("jobs").where("status", "in", ["open", "active"]).get());
   await assertSucceeds(empDb.collection("jobs").where("employerId", "==", EMPLOYER_UID).get());
   await assertFails(workerDb.collection("jobs").get());
 

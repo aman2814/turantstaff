@@ -8,6 +8,7 @@ import com.example.model.JobPosting
 import com.example.model.UserProfile
 import com.example.model.WorkerProfile
 import com.example.util.ImageCompressor
+import com.example.util.LocationHelper
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
@@ -15,10 +16,13 @@ import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.MetadataChanges
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
@@ -41,6 +45,8 @@ class ShiftBuddyRepository(
             ?: throw IllegalStateException("User must be signed in before accessing Firestore.")
     }
 
+    fun newJobDocumentId(): String = db.collection("jobs").document().id
+
     fun observeUser(uid: String): Flow<UserProfile?> = flow {
         if (uid.isBlank()) {
             emit(null)
@@ -49,7 +55,7 @@ class ShiftBuddyRepository(
         val path = "users/$uid"
         emitAll(
             db.collection("users").document(uid)
-                .snapshots()
+                .snapshots(MetadataChanges.INCLUDE)
                 .map { snapshot ->
                     if (!snapshot.exists()) null
                     else snapshot.toObject(UserProfile::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
@@ -92,22 +98,34 @@ class ShiftBuddyRepository(
         )
     }
 
-    fun observeOpenJobs(uid: String): Flow<List<JobPosting>> = flow {
+    fun observeOpenJobs(uid: String): Flow<List<JobPosting>> = callbackFlow {
         if (uid.isBlank()) {
-            emit(emptyList())
-            return@flow
+            trySend(emptyList())
+            close()
+            return@callbackFlow
         }
         val path = "jobs"
-        emitAll(
-            db.collection("jobs")
-                .whereEqualTo("status", "open")
-                .snapshots()
-                .map { snapshot ->
-                    snapshot.toObjects(JobPosting::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-                        .sortedByDescending { it.createdAt?.seconds ?: 0L }
+        val registration = db.collection("jobs")
+            .whereIn("status", listOf("open", "active"))
+            .addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
+                if (error != null) {
+                    if (auth.currentUser?.uid == uid) {
+                        handleFirestoreError(error, OperationType.LIST, path)
+                    }
+                    close(error)
+                    return@addSnapshotListener
                 }
-                .catch { error -> handleStreamError(error, OperationType.LIST, path, uid) }
-        )
+                if (snapshot != null) {
+                    val jobs = snapshot.toObjects(
+                        JobPosting::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    ).sortedByDescending { job ->
+                        maxOf((job.createdAt?.seconds ?: 0L) * 1000L, job.createdAtMillis)
+                    }
+                    trySend(jobs)
+                }
+            }
+        awaitClose { registration.remove() }
     }
 
     fun observeEmployerJobs(employerId: String): Flow<List<JobPosting>> = flow {
@@ -119,10 +137,12 @@ class ShiftBuddyRepository(
         emitAll(
             db.collection("jobs")
                 .whereEqualTo("employerId", employerId)
-                .snapshots()
+                .snapshots(MetadataChanges.INCLUDE)
                 .map { snapshot ->
                     snapshot.toObjects(JobPosting::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-                        .sortedByDescending { it.createdAt?.seconds ?: 0L }
+                        .sortedByDescending { job ->
+                            maxOf((job.createdAt?.seconds ?: 0L) * 1000L, job.createdAtMillis)
+                        }
                 }
                 .catch { error -> handleStreamError(error, OperationType.LIST, path, employerId) }
         )
@@ -164,6 +184,23 @@ class ShiftBuddyRepository(
         )
     }
 
+    fun observeAvailableWorkers(uid: String): Flow<List<WorkerProfile>> = flow {
+        if (uid.isBlank()) {
+            emit(emptyList())
+            return@flow
+        }
+        val path = "worker_profiles"
+        emitAll(
+            db.collection("worker_profiles")
+                .whereEqualTo("availableToday", true)
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(WorkerProfile::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                }
+                .catch { error -> handleStreamError(error, OperationType.LIST, path, uid) }
+        )
+    }
+
     private fun handleStreamError(
         error: Throwable,
         operationType: OperationType,
@@ -185,7 +222,9 @@ class ShiftBuddyRepository(
         name: String,
         phone: String,
         activeRole: String,
-        area: String
+        area: String,
+        latitude: Double? = null,
+        longitude: Double? = null
     ): Result<Unit> {
         val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Not signed in"))
         val path = "users/$uid"
@@ -193,7 +232,8 @@ class ShiftBuddyRepository(
             require(activeRole in listOf("employer", "worker")) { "Invalid role" }
             val safeName = name.trim().ifBlank { "TurantStaff User" }.take(60)
             val safeArea = area.trim().ifBlank { "Wellesley Ganj" }.take(80)
-            val safePhone = phone.trim().ifBlank { auth.currentUser?.phoneNumber ?: "+919800000000" }.take(20)
+            val safePhone = phone.trim().ifBlank { auth.currentUser?.phoneNumber.orEmpty() }.take(20)
+            val (lat, lng) = LocationHelper.resolveCoordinates(latitude, longitude, safeArea)
 
             val userPayload = mapOf(
                 "uid" to uid,
@@ -201,6 +241,9 @@ class ShiftBuddyRepository(
                 "name" to safeName,
                 "activeRole" to activeRole,
                 "area" to safeArea,
+                "locality" to safeArea,
+                "latitude" to lat,
+                "longitude" to lng,
                 "createdAt" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp()
             )
@@ -211,12 +254,16 @@ class ShiftBuddyRepository(
             if (!workerDoc.exists()) {
                 val workerPayload = mapOf(
                     "uid" to uid,
+                    "displayName" to safeName,
                     "skills" to listOf("Shop Helper", "Packing"),
                     "expectedDailyPay" to 550,
                     "expectedMonthlyPay" to 12500,
                     "idVerified" to true,
                     "reliabilityScore" to 4.9,
                     "availableToday" to true,
+                    "latitude" to lat,
+                    "longitude" to lng,
+                    "locality" to safeArea,
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
@@ -227,6 +274,59 @@ class ShiftBuddyRepository(
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateUserLocation(
+        latitude: Double?,
+        longitude: Double?,
+        locality: String
+    ): Result<Unit> {
+        val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Not signed in"))
+        val path = "users/$uid"
+        return try {
+            val safeLocality = locality.trim().ifBlank { "Wellesley Ganj" }.take(80)
+            val (lat, lng) = LocationHelper.resolveCoordinates(latitude, longitude, safeLocality)
+
+            db.collection("users").document(uid).update(
+                mapOf(
+                    "area" to safeLocality,
+                    "locality" to safeLocality,
+                    "latitude" to lat,
+                    "longitude" to lng,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+
+            val workerRef = db.collection("worker_profiles").document(uid)
+            if (workerRef.get().await().exists()) {
+                workerRef.update(
+                    mapOf(
+                        "locality" to safeLocality,
+                        "latitude" to lat,
+                        "longitude" to lng,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
+
+            val employerRef = db.collection("employer_profiles").document(uid)
+            if (employerRef.get().await().exists()) {
+                employerRef.update(
+                    mapOf(
+                        "locality" to safeLocality,
+                        "latitude" to lat,
+                        "longitude" to lng,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
             Result.failure(e)
         }
     }
@@ -251,18 +351,53 @@ class ShiftBuddyRepository(
         }
     }
 
-    suspend fun updateUserDetails(name: String, area: String, phone: String): Result<Unit> {
+    suspend fun updateUserPhone(phone: String): Result<Unit> {
+        val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Not signed in"))
+        val path = "users/$uid"
+        return try {
+            val digits = phone.filter { it.isDigit() }.takeLast(10)
+            require(digits.length == 10) { "Please enter a valid 10-digit mobile number" }
+            val formattedPhone = "+91$digits"
+            db.collection("users").document(uid).update(
+                mapOf(
+                    "phone" to formattedPhone,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateUserDetails(
+        name: String,
+        area: String,
+        phone: String,
+        latitude: Double? = null,
+        longitude: Double? = null,
+        locality: String? = null
+    ): Result<Unit> {
         val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Not signed in"))
         val path = "users/$uid"
         return try {
             val safeName = name.trim().take(60)
             require(safeName.isNotEmpty()) { "Name is required" }
             val safeArea = area.trim().ifBlank { "Wellesley Ganj" }.take(80)
+            val safeLocality = (locality ?: safeArea).trim().ifBlank { safeArea }.take(80)
             val safePhone = phone.trim().take(20)
+            val (lat, lng) = LocationHelper.resolveCoordinates(latitude, longitude, safeLocality)
+
             db.collection("users").document(uid).update(
                 mapOf(
                     "name" to safeName,
                     "area" to safeArea,
+                    "locality" to safeLocality,
+                    "latitude" to lat,
+                    "longitude" to lng,
                     "phone" to safePhone,
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
@@ -280,7 +415,11 @@ class ShiftBuddyRepository(
         skills: List<String>,
         expectedDailyPay: Int,
         expectedMonthlyPay: Int,
-        availableToday: Boolean
+        availableToday: Boolean,
+        displayName: String = "",
+        latitude: Double? = null,
+        longitude: Double? = null,
+        locality: String = "Wellesley Ganj"
     ): Result<Unit> {
         val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Not signed in"))
         val path = "worker_profiles/$uid"
@@ -288,32 +427,46 @@ class ShiftBuddyRepository(
             val boundedSkills = skills.take(10)
             val daily = expectedDailyPay.coerceIn(100, 10000)
             val monthly = expectedMonthlyPay.coerceIn(1000, 200000)
+            val safeLocality = locality.trim().ifBlank { "Wellesley Ganj" }.take(80)
+            val (lat, lng) = LocationHelper.resolveCoordinates(latitude, longitude, safeLocality)
+            val safeDisplayName = displayName.trim().take(60)
+
             val docRef = db.collection("worker_profiles").document(uid)
             val existing = docRef.get().await()
             if (existing.exists()) {
-                docRef.update(
-                    mapOf(
-                        "skills" to boundedSkills,
-                        "expectedDailyPay" to daily,
-                        "expectedMonthlyPay" to monthly,
-                        "availableToday" to availableToday,
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                ).await()
+                val rawUpdate = mutableMapOf<String, Any?>(
+                    "displayName" to safeDisplayName.ifBlank { null },
+                    "skills" to boundedSkills,
+                    "expectedDailyPay" to daily,
+                    "expectedMonthlyPay" to monthly,
+                    "availableToday" to availableToday,
+                    "latitude" to lat,
+                    "longitude" to lng,
+                    "locality" to safeLocality,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+                @Suppress("UNCHECKED_CAST")
+                val cleanUpdate = rawUpdate.filterValues { it != null } as Map<String, Any>
+                docRef.update(cleanUpdate).await()
             } else {
-                docRef.set(
-                    mapOf(
-                        "uid" to uid,
-                        "skills" to boundedSkills,
-                        "expectedDailyPay" to daily,
-                        "expectedMonthlyPay" to monthly,
-                        "idVerified" to true,
-                        "reliabilityScore" to 4.9,
-                        "availableToday" to availableToday,
-                        "createdAt" to FieldValue.serverTimestamp(),
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                ).await()
+                val rawCreate = mutableMapOf<String, Any?>(
+                    "uid" to uid,
+                    "displayName" to safeDisplayName.ifBlank { null },
+                    "skills" to boundedSkills,
+                    "expectedDailyPay" to daily,
+                    "expectedMonthlyPay" to monthly,
+                    "idVerified" to true,
+                    "reliabilityScore" to 4.9,
+                    "availableToday" to availableToday,
+                    "latitude" to lat,
+                    "longitude" to lng,
+                    "locality" to safeLocality,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+                @Suppress("UNCHECKED_CAST")
+                val cleanCreate = rawCreate.filterValues { it != null } as Map<String, Any>
+                docRef.set(cleanCreate).await()
             }
             Result.success(Unit)
         } catch (e: CancellationException) {
@@ -358,7 +511,10 @@ class ShiftBuddyRepository(
         businessName: String,
         businessType: String,
         landmark: String,
-        shopPhotoBase64: String
+        shopPhotoBase64: String,
+        latitude: Double? = null,
+        longitude: Double? = null,
+        locality: String? = null
     ): Result<Unit> {
         val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Not signed in"))
         val path = "employer_profiles/$uid"
@@ -369,6 +525,8 @@ class ShiftBuddyRepository(
             require(shopPhotoBase64.length <= 300_000) { "Shop photo is too large. Please select another photo." }
             val safeType = businessType.trim().ifBlank { "Retail Shop" }.take(60)
             val safeLandmark = landmark.trim().take(120)
+            val safeLocality = (locality ?: safeLandmark).trim().ifBlank { "Wellesley Ganj" }.take(80)
+            val (lat, lng) = LocationHelper.resolveCoordinates(latitude, longitude, safeLocality)
 
             val docRef = db.collection("employer_profiles").document(uid)
             val existing = docRef.get().await()
@@ -380,6 +538,9 @@ class ShiftBuddyRepository(
                         "landmark" to safeLandmark,
                         "shopPhotoBase64" to shopPhotoBase64,
                         "photoVerified" to true,
+                        "latitude" to lat,
+                        "longitude" to lng,
+                        "locality" to safeLocality,
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
                 ).await()
@@ -392,6 +553,9 @@ class ShiftBuddyRepository(
                         "landmark" to safeLandmark,
                         "shopPhotoBase64" to shopPhotoBase64,
                         "photoVerified" to true,
+                        "latitude" to lat,
+                        "longitude" to lng,
+                        "locality" to safeLocality,
                         "createdAt" to FieldValue.serverTimestamp(),
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
@@ -418,8 +582,13 @@ class ShiftBuddyRepository(
         payUnit: String,
         date: String,
         shiftTiming: String,
-        landmark: String
-    ): Result<Unit> {
+        landmark: String,
+        latitude: Double? = null,
+        longitude: Double? = null,
+        locality: String? = null,
+        preAllocatedJobId: String? = null,
+        createdAtMillis: Long = System.currentTimeMillis()
+    ): Result<JobPosting> {
         val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Not signed in"))
         var docPath = "jobs"
         return try {
@@ -434,40 +603,85 @@ class ShiftBuddyRepository(
             val safeBiz = businessName.trim().ifBlank { "Local Shop" }.take(80)
             val safeLandmark = landmark.trim().ifBlank { "Wellesley Ganj" }.take(120)
             val safePay = payAmount.coerceIn(100, 200000)
+            val safeLocality = (locality?.takeIf { it.isNotBlank() } ?: LocationHelper.normalizeLocality(safeLandmark)).take(80)
+            val (lat, lng) = LocationHelper.resolveCoordinates(latitude, longitude, safeLocality)
+            val safePhone = employerPhone.ifBlank { "+919839001122" }.take(20)
+            val safeDate = date.ifBlank { "Tomorrow" }.take(40)
+            val safeTiming = shiftTiming.ifBlank { "9 AM - 6 PM" }.take(60)
+            val safeMonths = if (hireType == "fixed_month") (durationMonths ?: 1).coerceIn(1, 24) else null
 
-            // Persist photo onto employer profile for automatic reuse
-            saveEmployerProfile(
-                businessName = safeBiz,
-                businessType = businessType,
-                landmark = safeLandmark,
-                shopPhotoBase64 = shopPhotoBase64
-            )
-
-            val docRef = db.collection("jobs").document()
+            val docRef = if (!preAllocatedJobId.isNullOrBlank()) {
+                db.collection("jobs").document(preAllocatedJobId)
+            } else {
+                db.collection("jobs").document()
+            }
             docPath = docRef.path
+
+            // Warm decoded bitmap LruCache for instant rendering in the feed
+            ImageCompressor.preCacheJobShopPhoto(docRef.id, shopPhotoBase64)
+
             val rawPayload = mutableMapOf<String, Any?>(
                 "employerId" to uid,
-                "employerPhone" to employerPhone.ifBlank { "+919839001122" }.take(20),
+                "employerPhone" to safePhone,
                 "businessName" to safeBiz,
                 "shopPhotoBase64" to shopPhotoBase64,
                 "title" to safeTitle,
                 "hireType" to hireType,
-                "durationMonths" to if (hireType == "fixed_month") (durationMonths ?: 1).coerceIn(1, 24) else null,
+                "durationMonths" to safeMonths,
                 "payAmount" to safePay,
                 "payUnit" to payUnit,
-                "date" to date.ifBlank { "Tomorrow" }.take(40),
-                "shiftTiming" to shiftTiming.ifBlank { "9 AM - 6 PM" }.take(60),
+                "date" to safeDate,
+                "shiftTiming" to safeTiming,
                 "landmark" to safeLandmark,
-                "distanceKm" to "0.6 km",
+                "distanceKm" to "0.5 km",
+                "latitude" to lat,
+                "longitude" to lng,
+                "locality" to safeLocality,
                 "spotsLeft" to 1,
-                "status" to "open",
+                "status" to "active",
+                "createdAtMillis" to createdAtMillis,
                 "createdAt" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp()
             )
             @Suppress("UNCHECKED_CAST")
             val cleanPayload = rawPayload.filterValues { it != null } as Map<String, Any>
             docRef.set(cleanPayload).await()
-            Result.success(Unit)
+
+            // Persist photo and shop location onto employer profile for automatic reuse
+            saveEmployerProfile(
+                businessName = safeBiz,
+                businessType = businessType,
+                landmark = safeLandmark,
+                shopPhotoBase64 = shopPhotoBase64,
+                latitude = lat,
+                longitude = lng,
+                locality = safeLocality
+            )
+
+            Result.success(
+                JobPosting(
+                    id = docRef.id,
+                    employerId = uid,
+                    employerPhone = safePhone,
+                    businessName = safeBiz,
+                    shopPhotoBase64 = shopPhotoBase64,
+                    title = safeTitle,
+                    hireType = hireType,
+                    durationMonths = safeMonths,
+                    payAmount = safePay,
+                    payUnit = payUnit,
+                    date = safeDate,
+                    shiftTiming = safeTiming,
+                    landmark = safeLandmark,
+                    distanceKm = "0.5 km",
+                    latitude = lat,
+                    longitude = lng,
+                    locality = safeLocality,
+                    spotsLeft = 1,
+                    status = "active",
+                    createdAtMillis = createdAtMillis
+                )
+            )
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -491,6 +705,23 @@ class ShiftBuddyRepository(
             if (appDocRef.get().await().exists()) {
                 return Result.failure(IllegalStateException("You have already applied to this shift."))
             }
+            val workerLocality = (user?.locality?.takeIf { it.isNotBlank() }
+                ?: user?.area?.takeIf { it.isNotBlank() }
+                ?: workerProfile?.locality?.takeIf { it.isNotBlank() }
+                ?: "Wellesley Ganj").take(80)
+            val (wLat, wLng) = LocationHelper.resolveCoordinates(
+                latitude = user?.latitude ?: workerProfile?.latitude,
+                longitude = user?.longitude ?: workerProfile?.longitude,
+                fallbackAreaOrLandmark = workerLocality
+            )
+            val (jLat, jLng) = LocationHelper.resolveCoordinates(
+                latitude = job.latitude,
+                longitude = job.longitude,
+                fallbackAreaOrLandmark = job.locality.ifBlank { job.landmark }
+            )
+            val computedDist = LocationHelper.calculateDistanceKm(wLat, wLng, jLat, jLng)
+            val distText = computedDist?.let { LocationHelper.formatDistanceKm(it) } ?: "0.9 km"
+
             val payload = mapOf(
                 "jobId" to job.id,
                 "jobTitle" to job.title.take(80),
@@ -503,7 +734,10 @@ class ShiftBuddyRepository(
                 "workerSkills" to (workerProfile?.skills ?: listOf("Shop Helper", "Packing")).take(10),
                 "workerVerified" to (workerProfile?.idVerified ?: true),
                 "workerRating" to (workerProfile?.reliabilityScore ?: 4.9),
-                "workerDistanceKm" to "0.9 km",
+                "workerDistanceKm" to distText.take(20),
+                "workerLatitude" to wLat,
+                "workerLongitude" to wLng,
+                "workerLocality" to workerLocality,
                 "payAmount" to job.payAmount,
                 "payUnit" to job.payUnit,
                 "hireType" to job.hireType,
@@ -590,7 +824,7 @@ class ShiftBuddyRepository(
         val uid = auth.currentUser?.uid ?: return Result.success(Unit)
         return try {
             val existing = db.collection("jobs")
-                .whereEqualTo("status", "open")
+                .whereIn("status", listOf("open", "active"))
                 .limit(1)
                 .get()
                 .await()
@@ -618,7 +852,10 @@ class ShiftBuddyRepository(
                     "date" to "Today • Same-Day UPI",
                     "shiftTiming" to "9:00 AM – 6:30 PM",
                     "landmark" to "Wellesley Ganj Main Road",
-                    "distanceKm" to "0.7 km",
+                    "distanceKm" to "0.6 km",
+                    "latitude" to 25.1460,
+                    "longitude" to 82.5690,
+                    "locality" to "Wellesley Ganj",
                     "spotsLeft" to 1,
                     "status" to "open",
                     "createdAt" to FieldValue.serverTimestamp(),
@@ -637,7 +874,10 @@ class ShiftBuddyRepository(
                     "date" to "2-Month Contract",
                     "shiftTiming" to "10:30 AM – 8:30 PM",
                     "landmark" to "Ghantaghar Market, Wellesley Ganj",
-                    "distanceKm" to "1.1 km",
+                    "distanceKm" to "0.9 km",
+                    "latitude" to 25.1486,
+                    "longitude" to 82.5724,
+                    "locality" to "Wellesley Ganj",
                     "spotsLeft" to 2,
                     "status" to "open",
                     "createdAt" to FieldValue.serverTimestamp(),
@@ -654,8 +894,11 @@ class ShiftBuddyRepository(
                     "payUnit" to "per_day",
                     "date" to "Tomorrow • Cash/UPI",
                     "shiftTiming" to "8:00 AM – 5:00 PM",
-                    "landmark" to "Station Road Depot",
-                    "distanceKm" to "1.5 km",
+                    "landmark" to "Station Road Depot, Teliyaganj",
+                    "distanceKm" to "1.4 km",
+                    "latitude" to 25.1388,
+                    "longitude" to 82.5594,
+                    "locality" to "Teliyaganj",
                     "spotsLeft" to 1,
                     "status" to "open",
                     "createdAt" to FieldValue.serverTimestamp(),
@@ -674,6 +917,9 @@ class ShiftBuddyRepository(
                     "shiftTiming" to "9:30 AM – 7:30 PM",
                     "landmark" to "Near Civil Lines Crossing",
                     "distanceKm" to "1.8 km",
+                    "latitude" to 25.1332,
+                    "longitude" to 82.5644,
+                    "locality" to "Civil Lines",
                     "spotsLeft" to 1,
                     "status" to "open",
                     "createdAt" to FieldValue.serverTimestamp(),

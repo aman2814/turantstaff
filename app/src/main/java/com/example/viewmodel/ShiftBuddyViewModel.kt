@@ -9,11 +9,16 @@ import com.example.model.CuratedJobsFeed
 import com.example.model.EmployerProfile
 import com.example.model.JobApplication
 import com.example.model.JobPosting
+import com.example.model.NearbyWorkerListing
+import com.example.model.SortedApplicantItem
 import com.example.model.UiState
 import com.example.model.UserProfile
+import com.example.model.WorkerDistanceFilter
 import com.example.model.WorkerFeedFilter
 import com.example.model.WorkerProfile
 import com.example.model.WorkerSortOption
+import com.example.util.ImageCompressor
+import com.example.util.LocationHelper
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -55,15 +60,45 @@ class ShiftBuddyViewModel(
         .catch { unwrapFirestoreMessage(it, "Worker profile stream warning") }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), null)
 
-    val openJobsState: StateFlow<UiState<List<JobPosting>>> = repository.observeOpenJobs(currentUserId)
-        .map<List<JobPosting>, UiState<List<JobPosting>>> { UiState.Success(it) }
-        .catch { emit(UiState.Error(unwrapFirestoreMessage(it, "Failed to load nearby work"))) }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), UiState.Loading)
+    private val _optimisticJobs = MutableStateFlow<List<JobPosting>>(emptyList())
+    private val _justPostedJobIds = MutableStateFlow<List<String>>(emptyList())
 
-    val employerJobsState: StateFlow<UiState<List<JobPosting>>> = repository.observeEmployerJobs(currentUserId)
-        .map<List<JobPosting>, UiState<List<JobPosting>>> { UiState.Success(it) }
-        .catch { emit(UiState.Error(unwrapFirestoreMessage(it, "Failed to load your posted jobs"))) }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), UiState.Loading)
+    private val _scrollToFeedTopTrigger = MutableStateFlow(0)
+    val scrollToFeedTopTrigger: StateFlow<Int> = _scrollToFeedTopTrigger.asStateFlow()
+
+    val openJobsState: StateFlow<UiState<List<JobPosting>>> = combine(
+        repository.observeOpenJobs(currentUserId)
+            .map<List<JobPosting>, UiState<List<JobPosting>>> { UiState.Success(it) }
+            .catch { emit(UiState.Error(unwrapFirestoreMessage(it, "Failed to load nearby work"))) },
+        _optimisticJobs
+    ) { remoteState, optimistic ->
+        when (remoteState) {
+            is UiState.Success -> {
+                val remoteIds = remoteState.data.mapTo(HashSet(remoteState.data.size)) { it.id }
+                val pendingOptimistic = optimistic.filterNot { remoteIds.contains(it.id) }
+                UiState.Success(pendingOptimistic + remoteState.data)
+            }
+            is UiState.Loading -> if (optimistic.isNotEmpty()) UiState.Success(optimistic) else UiState.Loading
+            is UiState.Error -> if (optimistic.isNotEmpty()) UiState.Success(optimistic) else remoteState
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), UiState.Loading)
+
+    val employerJobsState: StateFlow<UiState<List<JobPosting>>> = combine(
+        repository.observeEmployerJobs(currentUserId)
+            .map<List<JobPosting>, UiState<List<JobPosting>>> { UiState.Success(it) }
+            .catch { emit(UiState.Error(unwrapFirestoreMessage(it, "Failed to load your posted jobs"))) },
+        _optimisticJobs
+    ) { remoteState, optimistic ->
+        when (remoteState) {
+            is UiState.Success -> {
+                val remoteIds = remoteState.data.mapTo(HashSet(remoteState.data.size)) { it.id }
+                val pending = optimistic.filter { it.employerId == currentUserId && !remoteIds.contains(it.id) }
+                UiState.Success(pending + remoteState.data)
+            }
+            is UiState.Loading -> if (optimistic.isNotEmpty()) UiState.Success(optimistic) else UiState.Loading
+            is UiState.Error -> if (optimistic.isNotEmpty()) UiState.Success(optimistic) else remoteState
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), UiState.Loading)
 
     val workerApplicationsState: StateFlow<UiState<List<JobApplication>>> =
         repository.observeWorkerApplications(currentUserId)
@@ -77,13 +112,20 @@ class ShiftBuddyViewModel(
             .catch { emit(UiState.Error(unwrapFirestoreMessage(it, "Failed to load applicants"))) }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), UiState.Loading)
 
+    private val availableWorkersFlow = repository.observeAvailableWorkers(currentUserId)
+        .map<List<WorkerProfile>, UiState<List<WorkerProfile>>> { UiState.Success(it) }
+        .catch { emit(UiState.Error(unwrapFirestoreMessage(it, "Failed to load nearby staff"))) }
+
     private val _selectedFilter = MutableStateFlow(WorkerFeedFilter.ALL)
     val selectedFilter: StateFlow<WorkerFeedFilter> = _selectedFilter.asStateFlow()
+
+    private val _selectedDistanceFilter = MutableStateFlow(WorkerDistanceFilter.NEAREST)
+    val selectedDistanceFilter: StateFlow<WorkerDistanceFilter> = _selectedDistanceFilter.asStateFlow()
 
     private val _selectedSkillsFilter = MutableStateFlow<Set<String>>(emptySet())
     val selectedSkillsFilter: StateFlow<Set<String>> = _selectedSkillsFilter.asStateFlow()
 
-    private val _selectedSort = MutableStateFlow(WorkerSortOption.RECOMMENDED)
+    private val _selectedSort = MutableStateFlow(WorkerSortOption.NEAREST)
     val selectedSort: StateFlow<WorkerSortOption> = _selectedSort.asStateFlow()
 
     private val _searchQuery = MutableStateFlow("")
@@ -94,24 +136,67 @@ class ShiftBuddyViewModel(
         .distinctUntilChanged()
         .debounce(150L)
 
-    val curatedFeedState: StateFlow<UiState<CuratedJobsFeed>> = combine(
-        openJobsState,
+    private val userCoordinatesFlow = userState
+        .map { state ->
+            val user = (state as? UiState.Success)?.data
+            val areaName = user?.locality?.takeIf { it.isNotBlank() }
+                ?: user?.area?.takeIf { it.isNotBlank() }
+                ?: "Wellesley Ganj"
+            LocationHelper.resolveCoordinates(user?.latitude, user?.longitude, areaName)
+        }
+        .distinctUntilChanged()
+
+    private val filterParamsFlow = combine(
         _selectedFilter,
+        _selectedDistanceFilter,
         _selectedSkillsFilter,
         _selectedSort,
         debouncedSearchQuery
-    ) { jobsState, workFilter, skillsFilter, sortOption, query ->
+    ) { workFilter, distanceFilter, skillsFilter, sortOption, query ->
+        FilterParams(workFilter, distanceFilter, skillsFilter, sortOption, query)
+    }
+
+    val curatedFeedState: StateFlow<UiState<CuratedJobsFeed>> = combine(
+        openJobsState,
+        userCoordinatesFlow,
+        filterParamsFlow,
+        _justPostedJobIds
+    ) { jobsState, userCoords, params, justPostedIds ->
         when (jobsState) {
             is UiState.Loading -> UiState.Loading
             is UiState.Error -> jobsState
             is UiState.Success -> {
-                val filtered = filterAndSortJobs(
-                    jobs = jobsState.data,
-                    workFilter = workFilter,
-                    skillsFilter = skillsFilter,
-                    sortOption = sortOption,
-                    query = query
+                val (userLat, userLng) = userCoords
+                val distancesByJobId = HashMap<String, Double>(jobsState.data.size)
+                val jobsWithComputedDistance = jobsState.data.map { job ->
+                    val (jLat, jLng) = LocationHelper.resolveCoordinates(
+                        latitude = job.latitude,
+                        longitude = job.longitude,
+                        fallbackAreaOrLandmark = job.locality.ifBlank { job.landmark }
+                    )
+                    val distKm = LocationHelper.calculateDistanceKm(userLat, userLng, jLat, jLng) ?: 0.8
+                    distancesByJobId[job.id] = distKm
+                    job.copy(distanceKm = LocationHelper.formatDistanceKm(distKm))
+                }
+
+                val sorted = filterAndSortJobs(
+                    jobs = jobsWithComputedDistance,
+                    distancesByJobId = distancesByJobId,
+                    workFilter = params.workFilter,
+                    distanceFilter = params.distanceFilter,
+                    skillsFilter = params.skillsFilter,
+                    sortOption = params.sortOption,
+                    query = params.query
                 )
+                val filtered = if (justPostedIds.isEmpty()) {
+                    sorted
+                } else {
+                    val pinnedOrder = justPostedIds.withIndex().associate { it.value to it.index }
+                    val pinned = sorted.filter { pinnedOrder.containsKey(it.id) }
+                        .sortedBy { pinnedOrder[it.id] ?: Int.MAX_VALUE }
+                    val rest = sorted.filterNot { pinnedOrder.containsKey(it.id) }
+                    pinned + rest
+                }
                 val urgent = filtered.filter { it.hireType == "one_day" }
                 val monthly = filtered.filter {
                     it.payUnit == "per_month" || it.hireType == "fixed_month" || it.hireType == "full_time"
@@ -123,9 +208,91 @@ class ShiftBuddyViewModel(
                         allFilteredJobs = filtered,
                         urgentShifts = urgent,
                         nearbyShops = nearby,
-                        monthlyJobs = monthly
+                        monthlyJobs = monthly,
+                        distanceKmByJobId = distancesByJobId
                     )
                 )
+            }
+        }
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), UiState.Loading)
+
+    val sortedEmployerApplicantsState: StateFlow<UiState<List<SortedApplicantItem>>> = combine(
+        employerApplicationsState,
+        userCoordinatesFlow,
+        employerProfileState
+    ) { appsState, userCoords, empProfile ->
+        when (appsState) {
+            is UiState.Loading -> UiState.Loading
+            is UiState.Error -> appsState
+            is UiState.Success -> {
+                val (empLat, empLng) = if (empProfile != null) {
+                    LocationHelper.resolveCoordinates(
+                        latitude = empProfile.latitude,
+                        longitude = empProfile.longitude,
+                        fallbackAreaOrLandmark = empProfile.locality.ifBlank { empProfile.landmark }
+                    )
+                } else {
+                    userCoords
+                }
+                val sorted = appsState.data.map { app ->
+                    val (wLat, wLng) = LocationHelper.resolveCoordinates(
+                        latitude = app.workerLatitude,
+                        longitude = app.workerLongitude,
+                        fallbackAreaOrLandmark = app.workerLocality.ifBlank { app.landmark }
+                    )
+                    val distKm = LocationHelper.calculateDistanceKm(empLat, empLng, wLat, wLng)
+                        ?: parseDistanceKm(app.workerDistanceKm)
+                    val label = LocationHelper.formatDistanceKm(distKm)
+                    SortedApplicantItem(
+                        application = app.copy(workerDistanceKm = label),
+                        distanceKm = distKm,
+                        distanceLabel = "$label away"
+                    )
+                }.sortedBy { it.distanceKm }
+                UiState.Success(sorted)
+            }
+        }
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), UiState.Loading)
+
+    val nearbyWorkersState: StateFlow<UiState<List<NearbyWorkerListing>>> = combine(
+        availableWorkersFlow,
+        userCoordinatesFlow,
+        employerProfileState
+    ) { workersState, userCoords, empProfile ->
+        when (workersState) {
+            is UiState.Loading -> UiState.Loading
+            is UiState.Error -> workersState
+            is UiState.Success -> {
+                val (empLat, empLng) = if (empProfile != null) {
+                    LocationHelper.resolveCoordinates(
+                        latitude = empProfile.latitude,
+                        longitude = empProfile.longitude,
+                        fallbackAreaOrLandmark = empProfile.locality.ifBlank { empProfile.landmark }
+                    )
+                } else {
+                    userCoords
+                }
+                val sorted = workersState.data
+                    .filter { it.uid != currentUserId }
+                    .map { worker ->
+                        val (wLat, wLng) = LocationHelper.resolveCoordinates(
+                            latitude = worker.latitude,
+                            longitude = worker.longitude,
+                            fallbackAreaOrLandmark = worker.locality
+                        )
+                        val distKm = LocationHelper.calculateDistanceKm(empLat, empLng, wLat, wLng) ?: 1.2
+                        NearbyWorkerListing(
+                            worker = worker,
+                            distanceKm = distKm,
+                            distanceLabel = "${LocationHelper.formatDistanceKm(distKm)} away"
+                        )
+                    }
+                    .sortedBy { it.distanceKm }
+                UiState.Success(sorted)
             }
         }
     }
@@ -142,10 +309,14 @@ class ShiftBuddyViewModel(
 
     val hasActiveFilters: StateFlow<Boolean> = combine(
         _selectedFilter,
+        _selectedDistanceFilter,
         _selectedSkillsFilter,
         _searchQuery
-    ) { workFilter, skillsFilter, query ->
-        workFilter != WorkerFeedFilter.ALL || skillsFilter.isNotEmpty() || query.isNotBlank()
+    ) { workFilter, distFilter, skillsFilter, query ->
+        workFilter != WorkerFeedFilter.ALL ||
+            distFilter != WorkerDistanceFilter.NEAREST ||
+            skillsFilter.isNotEmpty() ||
+            query.isNotBlank()
     }
         .distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), false)
@@ -158,18 +329,45 @@ class ShiftBuddyViewModel(
 
     private var demoSeedRequested = false
 
+    private data class FilterParams(
+        val workFilter: WorkerFeedFilter,
+        val distanceFilter: WorkerDistanceFilter,
+        val skillsFilter: Set<String>,
+        val sortOption: WorkerSortOption,
+        val query: String
+    )
+
     private fun filterAndSortJobs(
         jobs: List<JobPosting>,
+        distancesByJobId: Map<String, Double>,
         workFilter: WorkerFeedFilter,
+        distanceFilter: WorkerDistanceFilter,
         skillsFilter: Set<String>,
         sortOption: WorkerSortOption,
         query: String
     ): List<JobPosting> {
         val matchTelecallerQuery = query.equals("Telecaller", ignoreCase = true)
-        val filtered = if (workFilter == WorkerFeedFilter.ALL && skillsFilter.isEmpty() && query.isEmpty()) {
+        val noFilters = workFilter == WorkerFeedFilter.ALL &&
+            (distanceFilter == WorkerDistanceFilter.NEAREST || distanceFilter == WorkerDistanceFilter.ALL_AREAS) &&
+            skillsFilter.isEmpty() &&
+            query.isEmpty()
+
+        val filtered = if (noFilters) {
             jobs
         } else {
             jobs.filter { job ->
+                val distKm = distancesByJobId[job.id] ?: parseDistanceKm(job.distanceKm)
+                val matchesDistance = when (distanceFilter) {
+                    WorkerDistanceFilter.NEAREST, WorkerDistanceFilter.ALL_AREAS -> true
+                    WorkerDistanceFilter.WITHIN_2_KM -> distKm <= 2.0
+                    WorkerDistanceFilter.WELLESLEY_GANJ -> {
+                        job.locality.contains("Wellesley Ganj", ignoreCase = true) ||
+                            job.landmark.contains("Wellesley Ganj", ignoreCase = true) ||
+                            job.landmark.contains("Ghantaghar", ignoreCase = true)
+                    }
+                }
+                if (!matchesDistance) return@filter false
+
                 val matchesType = when (workFilter) {
                     WorkerFeedFilter.ALL -> true
                     WorkerFeedFilter.ONE_DAY -> job.hireType == "one_day"
@@ -193,6 +391,7 @@ class ShiftBuddyViewModel(
                     job.title.contains(query, ignoreCase = true) ||
                         job.businessName.contains(query, ignoreCase = true) ||
                         job.landmark.contains(query, ignoreCase = true) ||
+                        job.locality.contains(query, ignoreCase = true) ||
                         (matchTelecallerQuery && job.title.contains("Telecall", ignoreCase = true))
                 } else {
                     true
@@ -201,16 +400,20 @@ class ShiftBuddyViewModel(
         }
 
         return when (sortOption) {
-            WorkerSortOption.RECOMMENDED -> filtered
+            WorkerSortOption.NEAREST -> filtered.sortedBy { job ->
+                distancesByJobId[job.id] ?: parseDistanceKm(job.distanceKm)
+            }
+            WorkerSortOption.RECOMMENDED -> filtered.sortedWith(
+                compareBy<JobPosting> { distancesByJobId[it.id] ?: parseDistanceKm(it.distanceKm) }
+                    .thenByDescending { it.createdAt?.seconds ?: 0L }
+            )
             WorkerSortOption.HIGHEST_PAY -> filtered.sortedByDescending { job ->
                 if (job.payUnit == "per_day") job.payAmount else (job.payAmount / 26)
             }
-            WorkerSortOption.NEAREST -> filtered.sortedBy { job ->
-                parseDistanceKm(job.distanceKm)
-            }
-            WorkerSortOption.ONE_DAY_FIRST -> filtered.sortedByDescending { job ->
-                if (job.hireType == "one_day") 1 else 0
-            }
+            WorkerSortOption.ONE_DAY_FIRST -> filtered.sortedWith(
+                compareByDescending<JobPosting> { if (it.hireType == "one_day") 1 else 0 }
+                    .thenBy { distancesByJobId[it.id] ?: parseDistanceKm(it.distanceKm) }
+            )
         }
     }
 
@@ -225,6 +428,13 @@ class ShiftBuddyViewModel(
 
     fun setFilter(filter: WorkerFeedFilter) {
         _selectedFilter.value = filter
+    }
+
+    fun setDistanceFilter(filter: WorkerDistanceFilter) {
+        _selectedDistanceFilter.value = filter
+        if (filter == WorkerDistanceFilter.NEAREST) {
+            _selectedSort.value = WorkerSortOption.NEAREST
+        }
     }
 
     fun toggleWorkTypeFilter(filter: WorkerFeedFilter) {
@@ -259,8 +469,9 @@ class ShiftBuddyViewModel(
 
     fun resetFilters() {
         _selectedFilter.value = WorkerFeedFilter.ALL
+        _selectedDistanceFilter.value = WorkerDistanceFilter.NEAREST
         _selectedSkillsFilter.value = emptySet()
-        _selectedSort.value = WorkerSortOption.RECOMMENDED
+        _selectedSort.value = WorkerSortOption.NEAREST
         _searchQuery.value = ""
     }
 
@@ -276,12 +487,37 @@ class ShiftBuddyViewModel(
         }
     }
 
+    fun updateUserLocation(latitude: Double?, longitude: Double?, locality: String) {
+        viewModelScope.launch {
+            repository.updateUserLocation(latitude, longitude, locality)
+                .onSuccess {
+                    _actionMessage.value = "Location updated: $locality"
+                }
+                .onFailure {
+                    _actionMessage.value = it.localizedMessage ?: "Failed to update location"
+                }
+        }
+    }
+
     fun createUserProfile(name: String, phone: String, role: String, area: String) {
         viewModelScope.launch {
             _isBusy.value = true
             val result = repository.createInitialUserProfile(name, phone, role, area)
             _isBusy.value = false
             result.onFailure { _actionMessage.value = it.localizedMessage ?: "Failed to save profile" }
+        }
+    }
+
+    fun updateUserPhone(phone: String) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            val result = repository.updateUserPhone(phone)
+            _isBusy.value = false
+            result.onSuccess {
+                _actionMessage.value = "Mobile / WhatsApp number saved!"
+            }.onFailure {
+                _actionMessage.value = it.localizedMessage ?: "Failed to save mobile number"
+            }
         }
     }
 
@@ -339,13 +575,38 @@ class ShiftBuddyViewModel(
         expectedMonthlyPay: Int,
         availableToday: Boolean
     ) {
+        val currentUser = (userState.value as? UiState.Success)?.data
+        val safeLocality = area.trim().ifBlank { currentUser?.locality ?: "Wellesley Ganj" }
+        val (lat, lng) = if (safeLocality.equals(currentUser?.locality, ignoreCase = true) ||
+            safeLocality.equals(currentUser?.area, ignoreCase = true)
+        ) {
+            LocationHelper.resolveCoordinates(currentUser?.latitude, currentUser?.longitude, safeLocality)
+        } else {
+            LocationHelper.coordinatesForLocality(safeLocality)
+        }
         viewModelScope.launch {
             _isBusy.value = true
-            val userRes = repository.updateUserDetails(name, area, phone)
-            val profileRes = repository.saveWorkerProfile(skills, expectedDailyPay, expectedMonthlyPay, availableToday)
+            val userRes = repository.updateUserDetails(
+                name = name,
+                area = safeLocality,
+                phone = phone,
+                latitude = lat,
+                longitude = lng,
+                locality = safeLocality
+            )
+            val profileRes = repository.saveWorkerProfile(
+                skills = skills,
+                expectedDailyPay = expectedDailyPay,
+                expectedMonthlyPay = expectedMonthlyPay,
+                availableToday = availableToday,
+                displayName = name,
+                latitude = lat,
+                longitude = lng,
+                locality = safeLocality
+            )
             _isBusy.value = false
             if (userRes.isSuccess && profileRes.isSuccess) {
-                _actionMessage.value = "Worker profile saved"
+                _actionMessage.value = "Worker profile & location saved"
             } else {
                 val err = userRes.exceptionOrNull() ?: profileRes.exceptionOrNull()
                 _actionMessage.value = err?.localizedMessage ?: "Failed to save profile"
@@ -366,30 +627,103 @@ class ShiftBuddyViewModel(
         date: String,
         shiftTiming: String,
         landmark: String,
+        switchToEmployeeFeed: Boolean = true,
         onPosted: () -> Unit
     ) {
+        if (shopPhotoBase64.isBlank()) {
+            _actionMessage.value = "Shop photo is mandatory — upload a real photo of your shop to post"
+            return
+        }
+        val safeTitle = title.trim().take(80)
+        if (safeTitle.length < 2) {
+            _actionMessage.value = "Please select or enter a role title"
+            return
+        }
+        val safeBiz = businessName.trim().ifBlank { "Local Shop" }.take(80)
+        val safeLandmark = landmark.trim().ifBlank { "Wellesley Ganj" }.take(120)
+        val safePay = payAmount.coerceIn(100, 200000)
+        val safePhone = employerPhone.ifBlank { "+919839001122" }.take(20)
+        val safeDate = date.ifBlank { "Tomorrow" }.take(40)
+        val safeTiming = shiftTiming.ifBlank { "9 AM - 6 PM" }.take(60)
+        val safeMonths = if (hireType == "fixed_month") (durationMonths ?: 1).coerceIn(1, 24) else null
+
+        val currentUser = (userState.value as? UiState.Success)?.data
+        val empProfile = employerProfileState.value
+        val resolvedLocality = (currentUser?.locality?.takeIf { it.isNotBlank() }
+            ?: empProfile?.locality?.takeIf { it.isNotBlank() }
+            ?: LocationHelper.normalizeLocality(safeLandmark)).take(80)
+        val (lat, lng) = LocationHelper.resolveCoordinates(
+            latitude = currentUser?.latitude ?: empProfile?.latitude,
+            longitude = currentUser?.longitude ?: empProfile?.longitude,
+            fallbackAreaOrLandmark = resolvedLocality
+        )
+
+        val newJobId = repository.newJobDocumentId()
+        val nowMillis = System.currentTimeMillis()
+        val optimisticJob = JobPosting(
+            id = newJobId,
+            employerId = currentUserId,
+            employerPhone = safePhone,
+            businessName = safeBiz,
+            shopPhotoBase64 = shopPhotoBase64,
+            title = safeTitle,
+            hireType = hireType,
+            durationMonths = safeMonths,
+            payAmount = safePay,
+            payUnit = payUnit,
+            date = safeDate,
+            shiftTiming = safeTiming,
+            landmark = safeLandmark,
+            distanceKm = "0.5 km",
+            latitude = lat,
+            longitude = lng,
+            locality = resolvedLocality,
+            spotsLeft = 1,
+            status = "active",
+            createdAtMillis = nowMillis
+        )
+
         viewModelScope.launch {
             _isBusy.value = true
+            ImageCompressor.preCacheJobShopPhoto(newJobId, shopPhotoBase64)
+
+            _optimisticJobs.value = listOf(optimisticJob) + _optimisticJobs.value.filterNot { it.id == newJobId }
+            _justPostedJobIds.value = listOf(newJobId) + _justPostedJobIds.value.filterNot { it == newJobId }
+            resetFilters()
+            _scrollToFeedTopTrigger.value += 1
+            _actionMessage.value = "Job Posted Live!"
+            _isBusy.value = false
+
+            if (switchToEmployeeFeed) {
+                launch {
+                    repository.switchActiveRole("worker")
+                }
+            }
+            onPosted()
+
             val result = repository.postJob(
-                employerPhone = employerPhone,
-                businessName = businessName,
+                employerPhone = safePhone,
+                businessName = safeBiz,
                 businessType = businessType,
                 shopPhotoBase64 = shopPhotoBase64,
-                title = title,
+                title = safeTitle,
                 hireType = hireType,
-                durationMonths = durationMonths,
-                payAmount = payAmount,
+                durationMonths = safeMonths,
+                payAmount = safePay,
                 payUnit = payUnit,
-                date = date,
-                shiftTiming = shiftTiming,
-                landmark = landmark
+                date = safeDate,
+                shiftTiming = safeTiming,
+                landmark = safeLandmark,
+                latitude = lat,
+                longitude = lng,
+                locality = resolvedLocality,
+                preAllocatedJobId = newJobId,
+                createdAtMillis = nowMillis
             )
-            _isBusy.value = false
-            result.onSuccess {
-                _actionMessage.value = "Work posted live to nearby workers!"
-                onPosted()
-            }.onFailure {
-                _actionMessage.value = it.localizedMessage ?: "Failed to post work"
+            result.onFailure { err ->
+                _optimisticJobs.value = _optimisticJobs.value.filterNot { it.id == newJobId }
+                _justPostedJobIds.value = _justPostedJobIds.value.filterNot { it == newJobId }
+                _actionMessage.value = err.localizedMessage ?: "Failed to post work"
             }
         }
     }
@@ -427,10 +761,34 @@ class ShiftBuddyViewModel(
         landmark: String,
         shopPhotoBase64: String
     ) {
+        val currentUser = (userState.value as? UiState.Success)?.data
+        val safeLocality = area.trim().ifBlank { currentUser?.locality ?: "Wellesley Ganj" }
+        val (lat, lng) = if (safeLocality.equals(currentUser?.locality, ignoreCase = true) ||
+            safeLocality.equals(currentUser?.area, ignoreCase = true)
+        ) {
+            LocationHelper.resolveCoordinates(currentUser?.latitude, currentUser?.longitude, safeLocality)
+        } else {
+            LocationHelper.coordinatesForLocality(safeLocality)
+        }
         viewModelScope.launch {
             _isBusy.value = true
-            val uRes = repository.updateUserDetails(ownerName, area, phone)
-            val eRes = repository.saveEmployerProfile(businessName, businessType, landmark, shopPhotoBase64)
+            val uRes = repository.updateUserDetails(
+                name = ownerName,
+                area = safeLocality,
+                phone = phone,
+                latitude = lat,
+                longitude = lng,
+                locality = safeLocality
+            )
+            val eRes = repository.saveEmployerProfile(
+                businessName = businessName,
+                businessType = businessType,
+                landmark = landmark,
+                shopPhotoBase64 = shopPhotoBase64,
+                latitude = lat,
+                longitude = lng,
+                locality = safeLocality
+            )
             _isBusy.value = false
             if (uRes.isSuccess && eRes.isSuccess) {
                 _actionMessage.value = "Shop profile updated"
@@ -451,3 +809,4 @@ class ShiftBuddyViewModel(
         return rootError.localizedMessage ?: fallback
     }
 }
+

@@ -32,7 +32,9 @@ import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.AddAPhoto
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Logout
+import androidx.compose.material.icons.filled.PersonSearch
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Security
@@ -76,6 +78,8 @@ import com.example.R
 import com.example.model.EmployerProfile
 import com.example.model.JobApplication
 import com.example.model.JobPosting
+import com.example.model.NearbyWorkerListing
+import com.example.model.SortedApplicantItem
 import com.example.model.UiState
 import com.example.model.UserProfile
 import com.example.ui.components.DirectConnectRow
@@ -84,6 +88,7 @@ import com.example.ui.components.IdVerifiedBadge
 import com.example.ui.components.RupeePayPill
 import com.example.ui.components.ShopPhotoImage
 import com.example.ui.components.ShopVerifiedBadge
+import com.example.ui.components.formatInr
 import com.example.ui.theme.OffWhiteBackground
 import com.example.ui.theme.PureWhiteCard
 import com.example.ui.theme.ShiftAmberStar
@@ -634,8 +639,11 @@ private fun DemoPhotoChip(
 
 @Composable
 fun ApplicantsBookingsScreen(
+    employerArea: String,
     employerJobsState: UiState<List<JobPosting>>,
-    applicationsState: UiState<List<JobApplication>>,
+    sortedApplicantsState: UiState<List<SortedApplicantItem>>,
+    nearbyWorkersState: UiState<List<NearbyWorkerListing>>,
+    onOpenLocationPicker: () -> Unit,
     onUnlockContact: (applicationId: String, workerName: String, usedFallback: Boolean) -> Unit,
     onMarkCompleted: (applicationId: String) -> Unit
 ) {
@@ -643,6 +651,7 @@ fun ApplicantsBookingsScreen(
     val activity = context as? Activity
     var pendingUnlockApp by remember { mutableStateOf<JobApplication?>(null) }
     var isAdLoading by remember { mutableStateOf(false) }
+    val safeArea = employerArea.ifBlank { "Wellesley Ganj" }
 
     pendingUnlockApp?.let { app ->
         AlertDialog(
@@ -696,99 +705,485 @@ fun ApplicantsBookingsScreen(
             .background(OffWhiteBackground),
         contentAlignment = Alignment.TopCenter
     ) {
-        Column(
+        val employerJobs = (employerJobsState as? UiState.Success)?.data.orEmpty()
+        val openJobsCount = employerJobs.size
+        LazyColumn(
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 96.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier
                 .widthIn(max = 600.dp)
                 .fillMaxSize()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Reassurance Guarantee Card
-            Card(
-                shape = RoundedCornerShape(14.dp),
-                colors = CardDefaults.cardColors(containerColor = ShiftBlueTint),
-                border = BorderStroke(1.dp, ShiftRoyalBlue.copy(alpha = 0.25f))
-            ) {
-                Row(
+            item(key = "employer_location_bar", contentType = "location_bar") {
+                Surface(
+                    onClick = onOpenLocationPicker,
+                    shape = RoundedCornerShape(14.dp),
+                    color = PureWhiteCard,
+                    border = BorderStroke(1.dp, SlateBorder),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        .testTag("employer_location_button")
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.Security,
-                        contentDescription = "Guarantee",
-                        tint = ShiftRoyalBlue,
-                        modifier = Modifier.size(24.dp)
-                    )
-                    Column {
-                        Text(
-                            text = "2-Hour Backup Replacement Guarantee",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = ShiftRoyalBlue,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = "Verified local workers confirm 2 hours before shift start.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = SlateTextSecondary
-                        )
-                    }
-                }
-            }
-
-            val openJobsCount = (employerJobsState as? UiState.Success)?.data?.size ?: 0
-            Text(
-                text = "Applicants & Bookings ($openJobsCount Posted Jobs)",
-                style = MaterialTheme.typography.titleLarge,
-                color = SlateTextPrimary
-            )
-
-            if (isAdLoading) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                    Text("Loading short rewarded video...", style = MaterialTheme.typography.bodySmall)
-                }
-            }
-
-            when (applicationsState) {
-                is UiState.Loading -> {
-                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator(color = ShiftRoyalBlue)
-                    }
-                }
-                is UiState.Error -> {
-                    EmptyStateCard(
-                        title = "Unable to load applicants",
-                        subtitle = applicationsState.message
-                    )
-                }
-                is UiState.Success -> {
-                    if (applicationsState.data.isEmpty()) {
-                        EmptyStateCard(
-                            title = "No applicants yet",
-                            subtitle = "Post a shift in Post Work or switch to Worker mode to test applying on your shop listing."
-                        )
-                    } else {
-                        LazyColumn(
-                            contentPadding = PaddingValues(bottom = 96.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
-                            modifier = Modifier.fillMaxSize()
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.weight(1f)
                         ) {
-                            items(applicationsState.data, key = { it.id }) { app ->
-                                ApplicantCard(
-                                    app = app,
-                                    onUnlockClick = { pendingUnlockApp = app },
-                                    onMarkCompleted = { onMarkCompleted(app.id) }
+                            Icon(
+                                imageVector = Icons.Default.LocationOn,
+                                contentDescription = "Shop location",
+                                tint = ShiftRoyalBlue,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Column {
+                                Text(
+                                    text = "Mirzapur, $safeArea",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = SlateTextPrimary
+                                )
+                                Text(
+                                    text = "Staff & applicants sorted nearest to your shop",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = SlateTextSecondary
                                 )
                             }
                         }
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = ShiftBlueTint
+                        ) {
+                            Text(
+                                text = "Change",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = ShiftRoyalBlue,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                            )
+                        }
                     }
                 }
+            }
+
+            item(key = "guarantee_card", contentType = "guarantee_card") {
+                Card(
+                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(containerColor = ShiftBlueTint),
+                    border = BorderStroke(1.dp, ShiftRoyalBlue.copy(alpha = 0.25f))
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Security,
+                            contentDescription = "Guarantee",
+                            tint = ShiftRoyalBlue,
+                            modifier = Modifier.size(24.dp)
+                        )
+                        Column {
+                            Text(
+                                text = "2-Hour Backup Replacement Guarantee",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = ShiftRoyalBlue,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "Verified local workers confirm 2 hours before shift start.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = SlateTextSecondary
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (employerJobs.isNotEmpty()) {
+                item(key = "employer_live_jobs_header", contentType = "section_header") {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Your Live Posted Jobs (${employerJobs.size})",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = SlateTextPrimary,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Surface(shape = RoundedCornerShape(8.dp), color = ShiftGreenTint) {
+                            Text(
+                                text = "Live in Feed",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = ShiftEmeraldGreen,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                }
+                items(
+                    items = employerJobs,
+                    key = { "emp_live_job_${it.id}" },
+                    contentType = { "emp_live_job_card" }
+                ) { job ->
+                    EmployerLiveJobCard(job = job)
+                }
+            }
+
+            item(key = "applicants_header", contentType = "section_header") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Applicants ($openJobsCount Posted Jobs)",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = SlateTextPrimary,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Surface(shape = RoundedCornerShape(8.dp), color = ShiftBlueTint) {
+                        Text(
+                            text = "Nearest First",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ShiftRoyalBlue,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+            }
+
+            if (isAdLoading) {
+                item(key = "ad_loading", contentType = "ad_loading") {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                        Text("Loading short rewarded video...", style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+
+            when (sortedApplicantsState) {
+                is UiState.Loading -> {
+                    item(key = "apps_loading", contentType = "loading") {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 24.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            CircularProgressIndicator(color = ShiftRoyalBlue)
+                        }
+                    }
+                }
+                is UiState.Error -> {
+                    item(key = "apps_error", contentType = "error") {
+                        EmptyStateCard(
+                            title = "Unable to load applicants",
+                            subtitle = sortedApplicantsState.message
+                        )
+                    }
+                }
+                is UiState.Success -> {
+                    if (sortedApplicantsState.data.isEmpty()) {
+                        item(key = "apps_empty", contentType = "empty") {
+                            EmptyStateCard(
+                                title = "No applicants yet",
+                                subtitle = "Post a shift in Post Work or check nearby available staff below."
+                            )
+                        }
+                    } else {
+                        items(
+                            items = sortedApplicantsState.data,
+                            key = { "app_${it.application.id}" },
+                            contentType = { "applicant_card" }
+                        ) { item ->
+                            ApplicantCard(
+                                app = item.application,
+                                distanceLabel = item.distanceLabel,
+                                onUnlockClick = { pendingUnlockApp = item.application },
+                                onMarkCompleted = { onMarkCompleted(item.application.id) }
+                            )
+                        }
+                    }
+                }
+            }
+
+            item(key = "nearby_staff_header", contentType = "section_header") {
+                val staffCount = (nearbyWorkersState as? UiState.Success)?.data?.size ?: 0
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.PersonSearch,
+                                contentDescription = null,
+                                tint = ShiftEmeraldGreen,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Text(
+                                text = "Nearby Available Staff ($staffCount)",
+                                style = MaterialTheme.typography.titleLarge,
+                                color = SlateTextPrimary,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                    Text(
+                        text = "Workers active today sorted nearest to $safeArea",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = SlateTextSecondary
+                    )
+                }
+            }
+
+            when (nearbyWorkersState) {
+                is UiState.Loading -> {
+                    item(key = "workers_loading", contentType = "loading") {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 20.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            CircularProgressIndicator(color = ShiftEmeraldGreen)
+                        }
+                    }
+                }
+                is UiState.Error -> {
+                    item(key = "workers_error", contentType = "error") {
+                        EmptyStateCard(
+                            title = "Unable to load nearby staff",
+                            subtitle = nearbyWorkersState.message
+                        )
+                    }
+                }
+                is UiState.Success -> {
+                    if (nearbyWorkersState.data.isEmpty()) {
+                        item(key = "workers_empty", contentType = "empty") {
+                            EmptyStateCard(
+                                title = "No available workers nearby right now",
+                                subtitle = "Workers who switch on Available Today appear here sorted nearest first."
+                            )
+                        }
+                    } else {
+                        items(
+                            items = nearbyWorkersState.data,
+                            key = { "nearby_worker_${it.worker.uid}" },
+                            contentType = { "nearby_worker_card" }
+                        ) { workerItem ->
+                            NearbyWorkerCard(item = workerItem)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EmployerLiveJobCard(job: JobPosting) {
+    val photoKey = remember(job.id, job.shopPhotoBase64.length, job.shopPhotoBase64.hashCode()) {
+        ImageCompressor.jobPhotoCacheKey(job.id, job.shopPhotoBase64)
+    }
+    Card(
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(containerColor = PureWhiteCard),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+        border = BorderStroke(1.dp, SlateBorder),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("employer_live_job_${job.id}")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            ShopPhotoImage(
+                base64 = job.shopPhotoBase64,
+                contentDescription = "Shop photo for ${job.businessName}",
+                cacheKey = photoKey,
+                modifier = Modifier
+                    .size(64.dp)
+                    .clip(RoundedCornerShape(10.dp))
+            )
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    text = job.title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = SlateTextPrimary,
+                    maxLines = 1
+                )
+                Text(
+                    text = "${job.businessName} • ${job.locality.ifBlank { job.landmark }}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = SlateTextSecondary,
+                    maxLines = 1
+                )
+                RupeePayPill(
+                    payAmount = job.payAmount,
+                    payUnit = job.payUnit,
+                    hireType = job.hireType
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun NearbyWorkerCard(item: NearbyWorkerListing) {
+    val worker = item.worker
+    val displayTitle = worker.displayName.ifBlank { "Local Staff" }
+    Card(
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = PureWhiteCard),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+        border = BorderStroke(1.dp, SlateBorder),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("nearby_worker_card_${worker.uid}")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = displayTitle,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = SlateTextPrimary
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.LocationOn,
+                            contentDescription = null,
+                            tint = ShiftRoyalBlue,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Text(
+                            text = "${worker.locality.ifBlank { "Mirzapur" }} • ${item.distanceLabel}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = ShiftRoyalBlue,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+
+                Surface(shape = RoundedCornerShape(8.dp), color = ShiftBlueTint) {
+                    Text(
+                        text = item.distanceLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ShiftRoyalBlue,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
+            }
+
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (worker.idVerified) {
+                    IdVerifiedBadge()
+                }
+                Surface(shape = RoundedCornerShape(8.dp), color = ShiftAmberTint) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Star,
+                            contentDescription = "Rating",
+                            tint = ShiftAmberStar,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Text(
+                            text = "${worker.reliabilityScore}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color(0xFF92400E)
+                        )
+                    }
+                }
+            }
+
+            if (worker.skills.isNotEmpty()) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    worker.skills.forEach { skill ->
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = Color(0xFFF1F5F9)
+                        ) {
+                            Text(
+                                text = skill,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = SlateTextPrimary,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = ShiftGreenTint
+            ) {
+                Text(
+                    text = "Expected: ${formatInr(worker.expectedDailyPay)} / day • ${formatInr(worker.expectedMonthlyPay)} / month",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = ShiftEmeraldGreen,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                )
             }
         }
     }
@@ -798,6 +1193,7 @@ fun ApplicantsBookingsScreen(
 @Composable
 private fun ApplicantCard(
     app: JobApplication,
+    distanceLabel: String,
     onUnlockClick: () -> Unit,
     onMarkCompleted: () -> Unit
 ) {
@@ -805,6 +1201,7 @@ private fun ApplicantCard(
     Card(
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = PureWhiteCard),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         border = BorderStroke(1.dp, SlateBorder)
     ) {
         Column(
@@ -825,28 +1222,42 @@ private fun ApplicantCard(
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "Applied for ${app.jobTitle} • ${app.workerDistanceKm} away",
+                        text = "Applied for ${app.jobTitle} • ${app.workerLocality.ifBlank { app.landmark }}",
                         style = MaterialTheme.typography.bodySmall,
                         color = SlateTextSecondary
                     )
                 }
-                Surface(shape = RoundedCornerShape(8.dp), color = ShiftAmberTint) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(3.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Star,
-                            contentDescription = "Rating",
-                            tint = ShiftAmberStar,
-                            modifier = Modifier.size(14.dp)
-                        )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Surface(shape = RoundedCornerShape(8.dp), color = ShiftBlueTint) {
                         Text(
-                            text = "${app.workerRating}",
+                            text = distanceLabel,
                             style = MaterialTheme.typography.labelSmall,
-                            color = Color(0xFF92400E)
+                            color = ShiftRoyalBlue,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                         )
+                    }
+                    Surface(shape = RoundedCornerShape(8.dp), color = ShiftAmberTint) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Star,
+                                contentDescription = "Rating",
+                                tint = ShiftAmberStar,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = "${app.workerRating}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color(0xFF92400E)
+                            )
+                        }
                     }
                 }
             }

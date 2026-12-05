@@ -15,6 +15,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -44,10 +45,12 @@ import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.Work
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -59,7 +62,9 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.ui.window.Dialog
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -96,9 +101,6 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
-import coil.request.ImageRequest
-import coil.size.Precision
 import com.example.R
 import com.example.model.WorkerFeedFilter
 import com.example.ui.theme.OffWhiteBackground
@@ -114,6 +116,7 @@ import com.example.ui.theme.TurantInkBlack
 import com.example.ui.theme.TurantNavBlack
 import com.example.ui.theme.TurantStaffRed
 import com.example.util.ImageCompressor
+import com.example.util.LocationHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.text.NumberFormat
@@ -585,30 +588,19 @@ fun TurantCurvedBottomNavBar(
         val tabWidthPx = totalWidthPx / count
         val activeCenterX = tabWidthPx * (animatedIndex + 0.5f)
 
-        Box(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(Color.Transparent)
         ) {
-            // Solid dark extension behind system navigation bar so there's zero bottom gap
             Box(
                 modifier = Modifier
-                    .matchParentSize()
-                    .padding(top = 34.dp)
-                    .background(TurantNavBlack)
-            )
-
-            Column(
-                modifier = Modifier
                     .fillMaxWidth()
-                    .navigationBarsPadding()
+                    .height(barHeight + 14.dp)
             ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(barHeight + 14.dp)
-                ) {
-                    // Dark bar with liquid curved cradle cutout under active circle
+                    // Pure White bar with soft top shadow, liquid curved cradle cutout, and 1.dp #E2E8F0 contour border
+                    val topContourPath = remember { Path() }
+                    val fillPath = remember { Path() }
                     Canvas(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -621,14 +613,13 @@ fun TurantCurvedBottomNavBar(
                         val cutoutHalfWidth = 42.dp.toPx()
                         val cutoutDepth = 30.dp.toPx()
                         val cx = activeCenterX.coerceIn(cutoutHalfWidth + cornerR, w - cutoutHalfWidth - cornerR)
+                        val leftEdge = (cx - cutoutHalfWidth).coerceAtLeast(cornerR)
+                        val rightEdge = (cx + cutoutHalfWidth).coerceAtMost(w - cornerR)
 
-                        val path = Path().apply {
+                        topContourPath.reset()
+                        topContourPath.apply {
                             moveTo(0f, cornerR)
                             quadraticTo(0f, 0f, cornerR, 0f)
-
-                            val leftEdge = (cx - cutoutHalfWidth).coerceAtLeast(cornerR)
-                            val rightEdge = (cx + cutoutHalfWidth).coerceAtMost(w - cornerR)
-
                             lineTo(leftEdge, 0f)
                             cubicTo(
                                 leftEdge + cutoutHalfWidth * 0.40f, 0f,
@@ -640,18 +631,37 @@ fun TurantCurvedBottomNavBar(
                                 rightEdge - cutoutHalfWidth * 0.40f, 0f,
                                 rightEdge, 0f
                             )
-
                             lineTo(w - cornerR, 0f)
                             quadraticTo(w, 0f, w, cornerR)
+                        }
+
+                        fillPath.reset()
+                        fillPath.apply {
+                            addPath(topContourPath)
                             lineTo(w, h)
                             lineTo(0f, h)
                             close()
                         }
 
-                        drawPath(path = path, color = TurantNavBlack)
+                        // Soft ambient shadow along top edge & curved notch
+                        drawPath(
+                            path = topContourPath,
+                            color = Color(0x140F172A),
+                            style = Stroke(width = 6.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                        )
+
+                        // Pure White surface fill
+                        drawPath(path = fillPath, color = PureWhiteCard)
+
+                        // Crisp 1.dp #E2E8F0 border along top & liquid notch contour
+                        drawPath(
+                            path = topContourPath,
+                            color = SlateBorder,
+                            style = Stroke(width = 1.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                        )
                     }
 
-                    // Floating black circle cradling the active tab icon
+                    // Floating Primary Blue circle cradling the crisp White active tab icon
                     val circleSizePx = with(density) { circleDiameter.toPx() }
                     Box(
                         modifier = Modifier
@@ -662,9 +672,15 @@ fun TurantCurvedBottomNavBar(
                                 )
                             }
                             .size(circleDiameter)
-                            .shadow(elevation = 6.dp, shape = CircleShape, clip = false)
+                            .shadow(
+                                elevation = 8.dp,
+                                shape = CircleShape,
+                                ambientColor = ShiftRoyalBlue.copy(alpha = 0.35f),
+                                spotColor = ShiftRoyalBlue.copy(alpha = 0.45f),
+                                clip = false
+                            )
                             .clip(CircleShape)
-                            .background(TurantNavBlack),
+                            .background(ShiftRoyalBlue),
                         contentAlignment = Alignment.Center
                     ) {
                         val activeItem = items.getOrNull(safeSelected)
@@ -704,7 +720,7 @@ fun TurantCurvedBottomNavBar(
                                     Icon(
                                         imageVector = item.icon,
                                         contentDescription = item.label,
-                                        tint = Color.White.copy(alpha = 0.92f),
+                                        tint = Color(0xFF64748B),
                                         modifier = Modifier.size(24.dp)
                                     )
                                 }
@@ -712,7 +728,14 @@ fun TurantCurvedBottomNavBar(
                         }
                     }
                 }
-            }
+
+            // Pure white extension behind system navigation bar so there's zero bottom gap
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(PureWhiteCard)
+                    .navigationBarsPadding()
+            )
         }
     }
 }
@@ -993,50 +1016,54 @@ fun ShopPhotoImage(
     cacheKey: String = ""
 ) {
     val context = LocalContext.current
-    val resolvedKey = remember(cacheKey, base64.length) {
+    val isBlankPhoto = base64.isBlank()
+    val resolvedKey = remember(cacheKey, isBlankPhoto, base64.length, base64.hashCode()) {
         when {
+            isBlankPhoto -> "drawable_${R.drawable.img_shop_kirana}_720"
             cacheKey.isNotBlank() -> cacheKey
-            base64.isBlank() -> "shop_fallback"
-            else -> "b64_${base64.length}_${base64.take(24)}_${base64.takeLast(16)}"
+            else -> "b64_${base64.length}_${base64.hashCode()}"
         }
     }
-    val cachedBytes = remember(resolvedKey) {
-        if (base64.isBlank()) null else ImageCompressor.getCachedBytes(resolvedKey)
+    val cachedBitmap = remember(resolvedKey) {
+        ImageCompressor.getCachedImageBitmap(resolvedKey)
     }
-    val imageBytes by produceState(initialValue = cachedBytes, key1 = resolvedKey) {
-        if (value == null && base64.isNotBlank()) {
-            value = withContext(Dispatchers.Default) {
-                ImageCompressor.decodeBase64ToBytesCached(resolvedKey, base64)
+    val imageBitmap by produceState(initialValue = cachedBitmap, key1 = resolvedKey) {
+        if (value == null) {
+            value = withContext(Dispatchers.IO) {
+                if (!isBlankPhoto) {
+                    ImageCompressor.decodeBase64ToSampledImageBitmapCached(
+                        cacheKey = resolvedKey,
+                        base64 = base64,
+                        maxWidthPx = 720
+                    ) ?: ImageCompressor.decodeDrawableToSampledImageBitmapCached(
+                        context = context,
+                        resId = R.drawable.img_shop_kirana,
+                        maxWidthPx = 720
+                    )
+                } else {
+                    ImageCompressor.decodeDrawableToSampledImageBitmapCached(
+                        context = context,
+                        resId = R.drawable.img_shop_kirana,
+                        maxWidthPx = 720
+                    )
+                }
             }
         }
     }
-    val model = remember(imageBytes, resolvedKey, context) {
-        if (imageBytes != null && imageBytes!!.isNotEmpty()) {
-            ImageRequest.Builder(context)
-                .data(imageBytes)
-                .memoryCacheKey(resolvedKey)
-                .size(720, 360)
-                .precision(Precision.INEXACT)
-                .crossfade(false)
-                .placeholder(R.drawable.img_shop_kirana)
-                .error(R.drawable.img_shop_kirana)
-                .build()
-        } else {
-            ImageRequest.Builder(context)
-                .data(R.drawable.img_shop_kirana)
-                .memoryCacheKey("shop_fallback")
-                .size(720, 360)
-                .precision(Precision.INEXACT)
-                .crossfade(false)
-                .build()
-        }
+
+    val readyBitmap = imageBitmap
+    if (readyBitmap != null) {
+        Image(
+            bitmap = readyBitmap,
+            contentDescription = contentDescription,
+            contentScale = ContentScale.Crop,
+            modifier = modifier
+        )
+    } else {
+        Box(
+            modifier = modifier.background(OffWhiteBackground)
+        )
     }
-    AsyncImage(
-        model = model,
-        contentDescription = contentDescription,
-        contentScale = ContentScale.Crop,
-        modifier = modifier
-    )
 }
 
 @Composable
@@ -1255,3 +1282,250 @@ fun EmptyStateCard(
         }
     }
 }
+
+@Composable
+fun LocationPromptDialog(
+    currentLocality: String,
+    initialManualMode: Boolean = false,
+    isResolvingLocation: Boolean = false,
+    onAllowLocation: () -> Unit,
+    onSelectManualArea: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var showManualPicker by remember(initialManualMode) { mutableStateOf(initialManualMode) }
+    var selectedArea by remember(currentLocality) {
+        mutableStateOf(
+            LocationHelper.MANUAL_LOCALITY_OPTIONS.firstOrNull {
+                it.equals(currentLocality, ignoreCase = true)
+            } ?: "Wellesley Ganj"
+        )
+    }
+
+    Dialog(onDismissRequest = { if (!isResolvingLocation) onDismiss() }) {
+        Surface(
+            shape = RoundedCornerShape(22.dp),
+            color = PureWhiteCard,
+            border = BorderStroke(1.dp, SlateBorder),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("location_prompt_dialog")
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .background(ShiftBlueTint),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.LocationOn,
+                            contentDescription = "Location",
+                            tint = ShiftRoyalBlue,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
+                    IconButton(
+                        onClick = { if (!isResolvingLocation) onDismiss() },
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("close_location_dialog_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = "Close location dialog",
+                            tint = SlateTextSecondary
+                        )
+                    }
+                }
+
+                if (!showManualPicker) {
+                    Text(
+                        text = "Find Nearest Work & Staff",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = SlateTextPrimary,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Text(
+                        text = "Allow location to see nearest jobs & staff around you",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = SlateTextSecondary,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    Spacer(modifier = Modifier.height(4.dp))
+
+                    Button(
+                        onClick = onAllowLocation,
+                        enabled = !isResolvingLocation,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = ShiftRoyalBlue,
+                            contentColor = Color.White
+                        ),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp)
+                            .testTag("allow_location_button")
+                    ) {
+                        if (isResolvingLocation) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(20.dp),
+                                color = Color.White,
+                                strokeWidth = 2.dp
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Detecting GPS Location...")
+                        } else {
+                            Icon(
+                                imageVector = Icons.Default.MyLocation,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Allow Location",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+
+                    OutlinedButton(
+                        onClick = { showManualPicker = true },
+                        enabled = !isResolvingLocation,
+                        border = BorderStroke(1.dp, SlateBorder),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("select_area_manually_button")
+                    ) {
+                        Text(
+                            text = "Select Area Manually",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = SlateTextPrimary
+                        )
+                    }
+                } else {
+                    Text(
+                        text = "Select Your Mirzapur Area",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = SlateTextPrimary,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Text(
+                        text = "Pick your locality so we can sort nearby shops & staff from nearest to farthest.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = SlateTextSecondary,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        LocationHelper.MANUAL_LOCALITY_OPTIONS.forEach { area ->
+                            val isSelected = selectedArea == area
+                            Surface(
+                                onClick = { selectedArea = area },
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (isSelected) ShiftBlueTint else OffWhiteBackground,
+                                border = BorderStroke(
+                                    width = if (isSelected) 1.5.dp else 1.dp,
+                                    color = if (isSelected) ShiftRoyalBlue else SlateBorder
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("manual_area_${area.lowercase().replace(" ", "_")}")
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(horizontal = 14.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = area,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (isSelected) ShiftRoyalBlue else SlateTextPrimary
+                                    )
+                                    if (isSelected) {
+                                        Icon(
+                                            imageVector = Icons.Default.CheckCircle,
+                                            contentDescription = "Selected",
+                                            tint = ShiftRoyalBlue,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Button(
+                        onClick = { onSelectManualArea(selectedArea) },
+                        enabled = !isResolvingLocation,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = ShiftRoyalBlue,
+                            contentColor = Color.White
+                        ),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("confirm_manual_area_button")
+                    ) {
+                        Text(
+                            text = "Confirm Area",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+
+                    TextButton(
+                        onClick = onAllowLocation,
+                        enabled = !isResolvingLocation,
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag("use_gps_instead_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.MyLocation,
+                            contentDescription = null,
+                            tint = ShiftRoyalBlue,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = if (isResolvingLocation) "Detecting GPS..." else "Use GPS Location Instead",
+                            color = ShiftRoyalBlue,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+

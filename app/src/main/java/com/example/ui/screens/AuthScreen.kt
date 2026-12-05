@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import android.app.Activity
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -32,12 +33,24 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.PhoneAndroid
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -59,24 +72,31 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.credentials.CredentialManager
 import com.example.data.findActivity
 import com.example.data.onGoogleSignInClicked
+import com.example.data.registerWithEmail
 import com.example.data.sendIndianPhoneOtp
+import com.example.data.signInWithEmail
 import com.example.data.verifyIndianPhoneOtp
 import com.example.ui.components.GoogleGIcon
 import com.example.ui.components.TurantMascotCharacter
 import com.example.ui.components.TurantStaffWordmark
+import com.example.ui.theme.OffWhiteBackground
 import com.example.ui.theme.PureWhiteCard
 import com.example.ui.theme.ShiftBlueTint
 import com.example.ui.theme.ShiftEmeraldGreen
 import com.example.ui.theme.ShiftRedTint
 import com.example.ui.theme.ShiftRoyalBlue
 import com.example.ui.theme.ShiftUrgentRed
+import com.example.ui.theme.SlateBorder
 import com.example.ui.theme.SlateMuted
+import com.example.ui.theme.SlateTextPrimary
 import com.example.ui.theme.SlateTextSecondary
 import com.example.ui.theme.TurantCrimson
 import com.example.ui.theme.TurantHeroIceBlue
@@ -187,11 +207,19 @@ fun AuthScreen(
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
 
+    var showEmailForm by remember { mutableStateOf(false) }
+    var isEmailSignUp by remember { mutableStateOf(false) }
+    var email by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var passwordVisible by remember { mutableStateOf(false) }
+
+    var showPhoneTestMode by remember { mutableStateOf(false) }
     var phoneDigits by remember { mutableStateOf("") }
     var otpCode by remember { mutableStateOf("") }
     var verificationId by remember { mutableStateOf<String?>(null) }
     var resendingToken by remember { mutableStateOf<PhoneAuthProvider.ForceResendingToken?>(null) }
     var resendCooldownSec by remember { mutableIntStateOf(0) }
+
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var infoMessage by remember { mutableStateOf<String?>(null) }
@@ -203,9 +231,25 @@ fun AuthScreen(
         }
     }
 
+    fun triggerEmailAuth() {
+        isLoading = true
+        errorMessage = null
+        infoMessage = null
+        scope.launch {
+            val result = if (isEmailSignUp) {
+                registerWithEmail(email = email, password = password)
+            } else {
+                signInWithEmail(email = email, password = password)
+            }
+            isLoading = false
+            result.onSuccess { onAuthSuccess() }
+                .onFailure { errorMessage = it.message ?: "Email authentication failed." }
+        }
+    }
+
     fun triggerSendOtp(isResend: Boolean) {
         if (phoneDigits.length != 10) {
-            errorMessage = "Please enter a valid 10-digit Indian mobile number."
+            errorMessage = "Please enter a valid 10-digit Indian test mobile number."
             return
         }
         if (activity == null) {
@@ -225,9 +269,9 @@ fun AuthScreen(
                 resendingToken = token
                 resendCooldownSec = 30
                 infoMessage = if (isResend) {
-                    "New OTP resent to +91 $phoneDigits"
+                    "Test OTP resent to +91 $phoneDigits"
                 } else {
-                    "OTP sent to +91 $phoneDigits (Test OTP: 123456)"
+                    "Test OTP sent to +91 $phoneDigits (Use 123456)"
                 }
             },
             onAutoVerified = {
@@ -245,7 +289,7 @@ fun AuthScreen(
     fun triggerVerifyOtp() {
         val vId = verificationId
         if (phoneDigits.length != 10) {
-            errorMessage = "Enter your 10-digit mobile number first."
+            errorMessage = "Enter your 10-digit test mobile number first."
             return
         }
         if (vId.isNullOrBlank()) {
@@ -253,7 +297,7 @@ fun AuthScreen(
             return
         }
         if (otpCode.length != 6) {
-            errorMessage = "Enter the 6-digit OTP sent to +91 $phoneDigits."
+            errorMessage = "Enter the 6-digit test OTP (123456)."
             return
         }
         isLoading = true
@@ -279,7 +323,7 @@ fun AuthScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .statusBarsPadding()
-                .padding(horizontal = 28.dp, vertical = 28.dp),
+                .padding(horizontal = 28.dp, vertical = 24.dp),
             contentAlignment = Alignment.Center
         ) {
             Surface(
@@ -289,7 +333,7 @@ fun AuthScreen(
                 modifier = Modifier
                     .widthIn(max = 320.dp)
                     .fillMaxWidth(0.84f)
-                    .height(114.dp)
+                    .height(108.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     TurantStaffWordmark(fontSize = 31.sp)
@@ -315,20 +359,20 @@ fun AuthScreen(
                         .fillMaxSize()
                         .verticalScroll(rememberScrollState())
                         .navigationBarsPadding()
-                        .padding(horizontal = 28.dp, vertical = 26.dp),
+                        .padding(horizontal = 26.dp, vertical = 24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     // Bold "Log in" heading over periwinkle-blue organic highlight blob
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(74.dp),
+                            .height(72.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Canvas(
                             modifier = Modifier
                                 .fillMaxWidth(0.76f)
-                                .height(62.dp)
+                                .height(60.dp)
                         ) {
                             val w = size.width
                             val h = size.height
@@ -360,252 +404,28 @@ fun AuthScreen(
                         }
                         Text(
                             text = "Log in",
-                            fontSize = 33.sp,
+                            fontSize = 32.sp,
                             fontWeight = FontWeight.Black,
                             color = TurantInkBlack
                         )
                     }
 
                     Text(
-                        text = "Sign up to continue.",
-                        fontSize = 14.sp,
+                        text = "Free 1-tap sign in for workers & shop owners.",
+                        fontSize = 13.5.sp,
                         color = SlateTextSecondary,
-                        fontWeight = FontWeight.Medium
+                        fontWeight = FontWeight.Medium,
+                        textAlign = TextAlign.Center
                     )
 
                     Spacer(modifier = Modifier.height(22.dp))
 
-                    // PHONE NO. Field + Inline Send OTP action
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Text(
-                            text = "PHONE NO.",
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = Color(0xFF1E3A8A),
-                            letterSpacing = 0.6.sp
-                        )
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = TurantSoftFieldTint,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(54.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .padding(start = 14.dp, end = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Text(
-                                    text = "+91",
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = TurantInkBlack
-                                )
-                                Box(
-                                    modifier = Modifier.weight(1f),
-                                    contentAlignment = Alignment.CenterStart
-                                ) {
-                                    if (phoneDigits.isEmpty()) {
-                                        Text(
-                                            text = "10-digit mobile",
-                                            fontSize = 14.sp,
-                                            color = SlateMuted
-                                        )
-                                    }
-                                    BasicTextField(
-                                        value = phoneDigits,
-                                        onValueChange = { input ->
-                                            phoneDigits = input.filter { it.isDigit() }.take(10)
-                                            errorMessage = null
-                                        },
-                                        singleLine = true,
-                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                        textStyle = TextStyle(
-                                            fontSize = 15.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = TurantInkBlack
-                                        ),
-                                        cursorBrush = SolidColor(ShiftRoyalBlue),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .testTag("phone_input")
-                                    )
-                                }
-
-                                val canSend = !isLoading && (verificationId == null || resendCooldownSec == 0)
-                                Surface(
-                                    onClick = {
-                                        if (canSend) {
-                                            triggerSendOtp(isResend = verificationId != null)
-                                        }
-                                    },
-                                    enabled = canSend,
-                                    shape = RoundedCornerShape(10.dp),
-                                    color = if (canSend) ShiftRoyalBlue else Color(0xFFE2E8F0),
-                                    modifier = Modifier
-                                        .height(42.dp)
-                                        .testTag("send_otp_button")
-                                ) {
-                                    Box(
-                                        modifier = Modifier.padding(horizontal = 12.dp),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        val label = when {
-                                            verificationId == null -> "Send OTP"
-                                            resendCooldownSec > 0 -> "${resendCooldownSec}s"
-                                            else -> "Resend"
-                                        }
-                                        Text(
-                                            text = label,
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = if (canSend) Color.White else SlateTextSecondary
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(14.dp))
-
-                    // OTP CODE Field
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Text(
-                            text = "OTP CODE",
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = Color(0xFF1E3A8A),
-                            letterSpacing = 0.6.sp
-                        )
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = TurantSoftFieldTint,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(54.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .padding(horizontal = 14.dp),
-                                contentAlignment = Alignment.CenterStart
-                            ) {
-                                if (otpCode.isEmpty()) {
-                                    Text(
-                                        text = "6-digit OTP (123456 for test)",
-                                        fontSize = 14.sp,
-                                        color = SlateMuted
-                                    )
-                                }
-                                BasicTextField(
-                                    value = otpCode,
-                                    onValueChange = { input ->
-                                        otpCode = input.filter { it.isDigit() }.take(6)
-                                        errorMessage = null
-                                    },
-                                    singleLine = true,
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                    textStyle = TextStyle(
-                                        fontSize = 16.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = TurantInkBlack,
-                                        letterSpacing = 2.sp
-                                    ),
-                                    cursorBrush = SolidColor(ShiftRoyalBlue),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .testTag("otp_input")
-                                )
-                            }
-                        }
-                    }
-
-                    if (!infoMessage.isNullOrBlank()) {
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = ShiftBlueTint,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(
-                                text = infoMessage!!,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = ShiftRoyalBlue,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-                            )
-                        }
-                    }
-
-                    if (!errorMessage.isNullOrBlank()) {
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = ShiftRedTint,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(
-                                text = errorMessage!!,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = ShiftUrgentRed,
-                                fontWeight = FontWeight.Medium,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(18.dp))
-
-                    // Primary "Log in" Button (soft blue when awaiting OTP, royal blue when ready)
-                    val isOtpReady = !verificationId.isNullOrBlank() && otpCode.length == 6
-                    Button(
-                        onClick = { triggerVerifyOtp() },
-                        enabled = !isLoading,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = if (isOtpReady) ShiftRoyalBlue else TurantSoftBlueBtn,
-                            contentColor = if (isOtpReady) Color.White else TurantInkBlack
-                        ),
-                        shape = RoundedCornerShape(12.dp),
-                        contentPadding = PaddingValues(vertical = 14.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(52.dp)
-                            .testTag("verify_otp_button")
-                    ) {
-                        if (isLoading) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(22.dp),
-                                color = if (isOtpReady) Color.White else ShiftRoyalBlue,
-                                strokeWidth = 2.dp
-                            )
-                        } else {
-                            Text(
-                                text = "Log in",
-                                fontSize = 15.5.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(22.dp))
-
-                    // Outlined "Continue with Google" pill button with crisp black offset shadow
+                    // PRIMARY 1-TAP LOGIN: "Continue with Google" prominently at the top of the card
                     Box(
                         modifier = Modifier
-                            .fillMaxWidth(0.86f)
-                            .height(52.dp)
+                            .fillMaxWidth()
+                            .height(54.dp)
                     ) {
-                        // Offset black drop shadow pill
                         Box(
                             modifier = Modifier
                                 .matchParentSize()
@@ -618,6 +438,7 @@ fun AuthScreen(
                                 if (!isLoading) {
                                     isLoading = true
                                     errorMessage = null
+                                    infoMessage = null
                                     onGoogleSignInClicked(
                                         context = context,
                                         credentialManager = credentialManager,
@@ -647,42 +468,591 @@ fun AuthScreen(
                             Row(
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .padding(horizontal = 18.dp),
+                                    .padding(horizontal = 20.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.Center
                             ) {
-                                GoogleGIcon(modifier = Modifier.size(20.dp))
-                                Spacer(modifier = Modifier.width(10.dp))
-                                Text(
-                                    text = "Continue with Google",
-                                    fontSize = 14.5.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = TurantInkBlack,
-                                    maxLines = 1
-                                )
+                                if (isLoading && !showEmailForm && !showPhoneTestMode) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(20.dp),
+                                        color = ShiftRoyalBlue,
+                                        strokeWidth = 2.dp
+                                    )
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Text(
+                                        text = "Signing in...",
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = TurantInkBlack
+                                    )
+                                } else {
+                                    GoogleGIcon(modifier = Modifier.size(21.dp))
+                                    Spacer(modifier = Modifier.width(12.dp))
+                                    Text(
+                                        text = "Continue with Google",
+                                        fontSize = 15.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = TurantInkBlack,
+                                        maxLines = 1
+                                    )
+                                }
                             }
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(12.dp))
+                    Spacer(modifier = Modifier.height(18.dp))
 
-                    Text(
-                        text = "Login or Sign up",
-                        fontSize = 13.5.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = SlateTextSecondary,
-                        textAlign = TextAlign.Center
-                    )
-
-                    if (verificationId != null) {
-                        Spacer(modifier = Modifier.height(4.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        HorizontalDivider(modifier = Modifier.weight(1f), color = SlateBorder)
                         Text(
-                            text = "Test phone numbers accept 123456 as OTP",
-                            fontSize = 11.5.sp,
-                            color = ShiftEmeraldGreen,
-                            fontWeight = FontWeight.Medium,
-                            textAlign = TextAlign.Center
+                            text = "or",
+                            fontSize = 12.5.sp,
+                            color = SlateTextSecondary,
+                            fontWeight = FontWeight.Medium
                         )
+                        HorizontalDivider(modifier = Modifier.weight(1f), color = SlateBorder)
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    // Clean "Sign in with Email" Toggle Option right below Google
+                    OutlinedButton(
+                        onClick = {
+                            showEmailForm = !showEmailForm
+                            if (showEmailForm) showPhoneTestMode = false
+                            errorMessage = null
+                            infoMessage = null
+                        },
+                        enabled = !isLoading,
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(
+                            width = 1.dp,
+                            color = if (showEmailForm) ShiftRoyalBlue else SlateBorder
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp)
+                            .testTag("toggle_email_auth_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Email,
+                            contentDescription = null,
+                            tint = if (showEmailForm) ShiftRoyalBlue else SlateTextPrimary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Sign in with Email",
+                            fontSize = 14.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (showEmailForm) ShiftRoyalBlue else SlateTextPrimary
+                        )
+                        Spacer(modifier = Modifier.weight(1f))
+                        Icon(
+                            imageVector = if (showEmailForm) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                            contentDescription = null,
+                            tint = SlateTextSecondary
+                        )
+                    }
+
+                    AnimatedVisibility(visible = showEmailForm) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 14.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            // Sign In vs Create Account Switch
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(OffWhiteBackground)
+                                    .padding(4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Surface(
+                                    onClick = {
+                                        isEmailSignUp = false
+                                        errorMessage = null
+                                    },
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = if (!isEmailSignUp) PureWhiteCard else Color.Transparent,
+                                    border = if (!isEmailSignUp) BorderStroke(1.dp, SlateBorder) else null,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(44.dp)
+                                        .testTag("email_mode_sign_in")
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text(
+                                            text = "Sign In",
+                                            fontSize = 13.5.sp,
+                                            fontWeight = if (!isEmailSignUp) FontWeight.Bold else FontWeight.Medium,
+                                            color = if (!isEmailSignUp) ShiftRoyalBlue else SlateTextSecondary
+                                        )
+                                    }
+                                }
+
+                                Surface(
+                                    onClick = {
+                                        isEmailSignUp = true
+                                        errorMessage = null
+                                    },
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = if (isEmailSignUp) PureWhiteCard else Color.Transparent,
+                                    border = if (isEmailSignUp) BorderStroke(1.dp, SlateBorder) else null,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(44.dp)
+                                        .testTag("email_mode_create")
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text(
+                                            text = "Create Account",
+                                            fontSize = 13.5.sp,
+                                            fontWeight = if (isEmailSignUp) FontWeight.Bold else FontWeight.Medium,
+                                            color = if (isEmailSignUp) ShiftRoyalBlue else SlateTextSecondary
+                                        )
+                                    }
+                                }
+                            }
+
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(
+                                    text = "EMAIL ADDRESS",
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = Color(0xFF1E3A8A),
+                                    letterSpacing = 0.6.sp
+                                )
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = TurantSoftFieldTint,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(52.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .padding(horizontal = 14.dp),
+                                        contentAlignment = Alignment.CenterStart
+                                    ) {
+                                        if (email.isEmpty()) {
+                                            Text(
+                                                text = "you@example.com",
+                                                fontSize = 14.sp,
+                                                color = SlateMuted
+                                            )
+                                        }
+                                        BasicTextField(
+                                            value = email,
+                                            onValueChange = {
+                                                email = it
+                                                errorMessage = null
+                                            },
+                                            singleLine = true,
+                                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                                            textStyle = TextStyle(
+                                                fontSize = 15.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = TurantInkBlack
+                                            ),
+                                            cursorBrush = SolidColor(ShiftRoyalBlue),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .testTag("email_input")
+                                        )
+                                    }
+                                }
+                            }
+
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(
+                                    text = "PASSWORD",
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = Color(0xFF1E3A8A),
+                                    letterSpacing = 0.6.sp
+                                )
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = TurantSoftFieldTint,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(52.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .padding(start = 14.dp, end = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Box(
+                                            modifier = Modifier.weight(1f),
+                                            contentAlignment = Alignment.CenterStart
+                                        ) {
+                                            if (password.isEmpty()) {
+                                                Text(
+                                                    text = "Minimum 6 characters",
+                                                    fontSize = 14.sp,
+                                                    color = SlateMuted
+                                                )
+                                            }
+                                            BasicTextField(
+                                                value = password,
+                                                onValueChange = {
+                                                    password = it
+                                                    errorMessage = null
+                                                },
+                                                singleLine = true,
+                                                visualTransformation = if (passwordVisible) {
+                                                    VisualTransformation.None
+                                                } else {
+                                                    PasswordVisualTransformation()
+                                                },
+                                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                                                textStyle = TextStyle(
+                                                    fontSize = 15.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = TurantInkBlack
+                                                ),
+                                                cursorBrush = SolidColor(ShiftRoyalBlue),
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .testTag("password_input")
+                                            )
+                                        }
+                                        IconButton(
+                                            onClick = { passwordVisible = !passwordVisible },
+                                            modifier = Modifier.size(48.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = if (passwordVisible) {
+                                                    Icons.Default.VisibilityOff
+                                                } else {
+                                                    Icons.Default.Visibility
+                                                },
+                                                contentDescription = if (passwordVisible) "Hide password" else "Show password",
+                                                tint = SlateTextSecondary
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            Button(
+                                onClick = { triggerEmailAuth() },
+                                enabled = !isLoading,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = ShiftRoyalBlue,
+                                    contentColor = Color.White
+                                ),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(50.dp)
+                                    .testTag("email_submit_button")
+                            ) {
+                                if (isLoading) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(20.dp),
+                                        color = Color.White,
+                                        strokeWidth = 2.dp
+                                    )
+                                } else {
+                                    Text(
+                                        text = if (isEmailSignUp) "Create Account with Email" else "Sign in with Email",
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    if (!infoMessage.isNullOrBlank()) {
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = ShiftBlueTint,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = infoMessage!!,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = ShiftRoyalBlue,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                            )
+                        }
+                    }
+
+                    if (!errorMessage.isNullOrBlank()) {
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = ShiftRedTint,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = errorMessage!!,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = ShiftUrgentRed,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    // Subtle "Phone OTP (Test Mode)" option only for whitelisted test numbers (123456)
+                    TextButton(
+                        onClick = {
+                            showPhoneTestMode = !showPhoneTestMode
+                            if (showPhoneTestMode) showEmailForm = false
+                            errorMessage = null
+                            infoMessage = null
+                        },
+                        enabled = !isLoading,
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag("toggle_phone_otp_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.PhoneAndroid,
+                            contentDescription = null,
+                            tint = SlateTextSecondary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "Phone OTP (Test Mode)",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = SlateTextSecondary
+                        )
+                    }
+
+                    AnimatedVisibility(visible = showPhoneTestMode) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 6.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = OffWhiteBackground,
+                                border = BorderStroke(1.dp, SlateBorder),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = "Test Mode: Works for whitelisted test phone numbers with OTP 123456 (₹0 SMS charges).",
+                                    fontSize = 11.5.sp,
+                                    color = SlateTextSecondary,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                )
+                            }
+
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = "TEST PHONE NO.",
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = Color(0xFF1E3A8A),
+                                    letterSpacing = 0.6.sp
+                                )
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = TurantSoftFieldTint,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(52.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .padding(start = 14.dp, end = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Text(
+                                            text = "+91",
+                                            fontSize = 15.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = TurantInkBlack
+                                        )
+                                        Box(
+                                            modifier = Modifier.weight(1f),
+                                            contentAlignment = Alignment.CenterStart
+                                        ) {
+                                            if (phoneDigits.isEmpty()) {
+                                                Text(
+                                                    text = "10-digit test number",
+                                                    fontSize = 14.sp,
+                                                    color = SlateMuted
+                                                )
+                                            }
+                                            BasicTextField(
+                                                value = phoneDigits,
+                                                onValueChange = { input ->
+                                                    phoneDigits = input.filter { it.isDigit() }.take(10)
+                                                    errorMessage = null
+                                                },
+                                                singleLine = true,
+                                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                                textStyle = TextStyle(
+                                                    fontSize = 15.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = TurantInkBlack
+                                                ),
+                                                cursorBrush = SolidColor(ShiftRoyalBlue),
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .testTag("phone_input")
+                                            )
+                                        }
+
+                                        val canSend = !isLoading && (verificationId == null || resendCooldownSec == 0)
+                                        Surface(
+                                            onClick = {
+                                                if (canSend) {
+                                                    triggerSendOtp(isResend = verificationId != null)
+                                                }
+                                            },
+                                            enabled = canSend,
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = if (canSend) ShiftRoyalBlue else Color(0xFFE2E8F0),
+                                            modifier = Modifier
+                                                .height(40.dp)
+                                                .testTag("send_otp_button")
+                                        ) {
+                                            Box(
+                                                modifier = Modifier.padding(horizontal = 12.dp),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                val label = when {
+                                                    verificationId == null -> "Send OTP"
+                                                    resendCooldownSec > 0 -> "${resendCooldownSec}s"
+                                                    else -> "Resend"
+                                                }
+                                                Text(
+                                                    text = label,
+                                                    fontSize = 12.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = if (canSend) Color.White else SlateTextSecondary
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = "TEST OTP CODE",
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = Color(0xFF1E3A8A),
+                                    letterSpacing = 0.6.sp
+                                )
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = TurantSoftFieldTint,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(52.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .padding(horizontal = 14.dp),
+                                        contentAlignment = Alignment.CenterStart
+                                    ) {
+                                        if (otpCode.isEmpty()) {
+                                            Text(
+                                                text = "Enter 123456",
+                                                fontSize = 14.sp,
+                                                color = SlateMuted
+                                            )
+                                        }
+                                        BasicTextField(
+                                            value = otpCode,
+                                            onValueChange = { input ->
+                                                otpCode = input.filter { it.isDigit() }.take(6)
+                                                errorMessage = null
+                                            },
+                                            singleLine = true,
+                                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                            textStyle = TextStyle(
+                                                fontSize = 16.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = TurantInkBlack,
+                                                letterSpacing = 2.sp
+                                            ),
+                                            cursorBrush = SolidColor(ShiftRoyalBlue),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .testTag("otp_input")
+                                        )
+                                    }
+                                }
+                            }
+
+                            val isOtpReady = !verificationId.isNullOrBlank() && otpCode.length == 6
+                            Button(
+                                onClick = { triggerVerifyOtp() },
+                                enabled = !isLoading,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = if (isOtpReady) ShiftRoyalBlue else TurantSoftBlueBtn,
+                                    contentColor = if (isOtpReady) Color.White else TurantInkBlack
+                                ),
+                                shape = RoundedCornerShape(12.dp),
+                                contentPadding = PaddingValues(vertical = 12.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(50.dp)
+                                    .testTag("verify_otp_button")
+                            ) {
+                                if (isLoading) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(20.dp),
+                                        color = if (isOtpReady) Color.White else ShiftRoyalBlue,
+                                        strokeWidth = 2.dp
+                                    )
+                                } else {
+                                    Text(
+                                        text = "Verify Test OTP",
+                                        fontSize = 14.5.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
+
+                            if (verificationId != null) {
+                                Text(
+                                    text = "Test phone numbers accept 123456 as OTP",
+                                    fontSize = 11.5.sp,
+                                    color = ShiftEmeraldGreen,
+                                    fontWeight = FontWeight.Medium,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                        }
                     }
                 }
             }

@@ -15,7 +15,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -60,6 +61,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -87,6 +89,7 @@ import com.example.model.JobApplication
 import com.example.model.JobPosting
 import com.example.model.UiState
 import com.example.model.UserProfile
+import com.example.model.WorkerDistanceFilter
 import com.example.model.WorkerFeedFilter
 import com.example.model.WorkerProfile
 import com.example.model.WorkerSortOption
@@ -114,6 +117,14 @@ import com.example.ui.theme.SlateTextSecondary
 import com.example.ui.theme.TurantHeroIceBlue
 import com.example.ui.theme.TurantInkBlack
 import com.example.util.AdBannerBar
+import com.example.util.ImageCompressor
+
+private val JobCardShape = RoundedCornerShape(16.dp)
+private val JobCardBannerShape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)
+private val JobBadgeShape = RoundedCornerShape(8.dp)
+private val JobButtonShape = RoundedCornerShape(12.dp)
+private val JobCardBorder = BorderStroke(1.dp, SlateBorder)
+private val DistanceBadgeColor = Color(0xB8000000)
 
 @Composable
 fun NearbyWorkScreen(
@@ -122,18 +133,29 @@ fun NearbyWorkScreen(
     curatedFeedState: UiState<CuratedJobsFeed>,
     appliedJobIds: Set<String>,
     selectedFilter: WorkerFeedFilter,
+    selectedDistanceFilter: WorkerDistanceFilter,
     selectedSort: WorkerSortOption,
     activeFilterCount: Int,
     hasActiveFilters: Boolean,
     isBusy: Boolean,
+    scrollToTopTrigger: Int = 0,
     onSearchQueryChange: (String) -> Unit,
     onToggleWorkTypeFilter: (WorkerFeedFilter) -> Unit,
+    onSelectDistanceFilter: (WorkerDistanceFilter) -> Unit,
+    onOpenLocationPicker: () -> Unit,
     onOpenFilterSheet: () -> Unit,
     onOpenSortSheet: () -> Unit,
     onResetFilters: () -> Unit,
     onApplyJob: (JobPosting) -> Unit
 ) {
     val area = userArea.ifBlank { "Wellesley Ganj" }
+    val listState = rememberLazyListState()
+
+    LaunchedEffect(scrollToTopTrigger) {
+        if (scrollToTopTrigger > 0) {
+            listState.animateScrollToItem(0)
+        }
+    }
 
     Box(
         modifier = Modifier
@@ -153,6 +175,7 @@ fun NearbyWorkScreen(
                         searchQuery = searchQuery,
                         activeFilterCount = activeFilterCount,
                         onSearchQueryChange = onSearchQueryChange,
+                        onOpenLocationPicker = onOpenLocationPicker,
                         onOpenFilterSheet = onOpenFilterSheet
                     )
                     Box(
@@ -170,6 +193,7 @@ fun NearbyWorkScreen(
                         searchQuery = searchQuery,
                         activeFilterCount = activeFilterCount,
                         onSearchQueryChange = onSearchQueryChange,
+                        onOpenLocationPicker = onOpenLocationPicker,
                         onOpenFilterSheet = onOpenFilterSheet
                     )
                     Box(modifier = Modifier.padding(14.dp)) {
@@ -182,9 +206,12 @@ fun NearbyWorkScreen(
                 is UiState.Success -> {
                     val feed = curatedFeedState.data
                     LazyColumn(
-                        contentPadding = PaddingValues(bottom = 96.dp),
+                        state = listState,
+                        contentPadding = PaddingValues(bottom = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
-                        modifier = Modifier.fillMaxSize()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
                     ) {
                         item(key = "mascot_hero", contentType = "hero") {
                             MascotSearchHeroSection(
@@ -192,6 +219,7 @@ fun NearbyWorkScreen(
                                 searchQuery = searchQuery,
                                 activeFilterCount = activeFilterCount,
                                 onSearchQueryChange = onSearchQueryChange,
+                                onOpenLocationPicker = onOpenLocationPicker,
                                 onOpenFilterSheet = onOpenFilterSheet
                             )
                         }
@@ -199,9 +227,11 @@ fun NearbyWorkScreen(
                         item(key = "quick_filter_row", contentType = "filter_row") {
                             CompactFeedFilterRow(
                                 selectedFilter = selectedFilter,
+                                selectedDistanceFilter = selectedDistanceFilter,
                                 selectedSort = selectedSort,
                                 activeFilterCount = activeFilterCount,
                                 onToggleWorkTypeFilter = onToggleWorkTypeFilter,
+                                onSelectDistanceFilter = onSelectDistanceFilter,
                                 onOpenFilterSheet = onOpenFilterSheet,
                                 onOpenSortSheet = onOpenSortSheet
                             )
@@ -240,14 +270,17 @@ fun NearbyWorkScreen(
                                 }
                             }
                         }
-
-                        // Single remembered AdMob banner outside job cards so scrolling stays smooth
-                        item(key = "feed_ad_banner", contentType = "ad_banner") {
-                            Box(modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp)) {
-                                AdBannerBar()
-                            }
-                        }
                     }
+
+                    // Mounted once outside LazyColumn so AdView is never recreated while scrolling
+                    AdBannerBar()
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(PureWhiteCard)
+                            .navigationBarsPadding()
+                            .height(72.dp)
+                    )
                 }
             }
         }
@@ -260,6 +293,7 @@ private fun MascotSearchHeroSection(
     searchQuery: String,
     activeFilterCount: Int,
     onSearchQueryChange: (String) -> Unit,
+    onOpenLocationPicker: () -> Unit,
     onOpenFilterSheet: () -> Unit
 ) {
     Column(
@@ -277,41 +311,48 @@ private fun MascotSearchHeroSection(
                 .height(198.dp)
                 .padding(horizontal = 14.dp)
         ) {
-            // Top-right clean location indicator: "Mirzapur, Wellesley Ganj"
-            Row(
+            // Top-right clickable location indicator: "Mirzapur, <area>"
+            Surface(
+                onClick = onOpenLocationPicker,
+                shape = RoundedCornerShape(12.dp),
+                color = PureWhiteCard.copy(alpha = 0.85f),
+                border = BorderStroke(1.dp, SlateBorder),
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .padding(top = 8.dp),
-                verticalAlignment = Alignment.Top,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    .padding(top = 6.dp)
+                    .testTag("hero_location_button")
             ) {
-                Icon(
-                    imageVector = Icons.Default.LocationOn,
-                    contentDescription = "Location",
-                    tint = TurantInkBlack,
-                    modifier = Modifier
-                        .padding(top = 2.dp)
-                        .size(16.dp)
-                )
-                Column(horizontalAlignment = Alignment.End) {
-                    Text(
-                        text = "Mirzapur,",
-                        fontSize = 11.5.sp,
-                        lineHeight = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = SlateTextPrimary,
-                        textAlign = TextAlign.End
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.LocationOn,
+                        contentDescription = "Change location",
+                        tint = ShiftRoyalBlue,
+                        modifier = Modifier.size(16.dp)
                     )
-                    Text(
-                        text = area,
-                        fontSize = 11.sp,
-                        lineHeight = 13.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = SlateTextSecondary,
-                        textAlign = TextAlign.End,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(
+                            text = "Mirzapur,",
+                            fontSize = 11.5.sp,
+                            lineHeight = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = SlateTextPrimary,
+                            textAlign = TextAlign.End
+                        )
+                        Text(
+                            text = area,
+                            fontSize = 11.sp,
+                            lineHeight = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = ShiftRoyalBlue,
+                            textAlign = TextAlign.End,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
 
@@ -324,27 +365,17 @@ private fun MascotSearchHeroSection(
                     .size(width = 166.dp, height = 184.dp)
             )
 
-            // Interactive "Search your job" pill with offset black drop-shadow
-            Box(
+            // Lightweight flat-bordered "Search your job" pill (no shadow overdraw)
+            Surface(
+                shape = RoundedCornerShape(100.dp),
+                color = PureWhiteCard,
+                border = BorderStroke(1.5.dp, TurantInkBlack),
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
                     .padding(top = 26.dp, end = 4.dp)
                     .fillMaxWidth(0.64f)
                     .height(48.dp)
             ) {
-                Box(
-                    modifier = Modifier
-                        .matchParentSize()
-                        .offset(x = 3.dp, y = 3.dp)
-                        .clip(RoundedCornerShape(100.dp))
-                        .background(TurantInkBlack)
-                )
-                Surface(
-                    shape = RoundedCornerShape(100.dp),
-                    color = PureWhiteCard,
-                    border = BorderStroke(1.5.dp, TurantInkBlack),
-                    modifier = Modifier.matchParentSize()
-                ) {
                     Row(
                         modifier = Modifier
                             .fillMaxSize()
@@ -434,9 +465,10 @@ private fun MascotSearchHeroSection(
                     }
                 }
             }
-        }
 
-        // Gentle scalloped wave divider above feed
+        // Gentle scalloped wave divider above feed using reused Paths
+        val wavePath = remember { Path() }
+        val innerWhitePath = remember { Path() }
         Canvas(
             modifier = Modifier
                 .fillMaxWidth()
@@ -446,7 +478,8 @@ private fun MascotSearchHeroSection(
             val h = size.height
             val waves = 9
             val step = w / waves
-            val wavePath = Path().apply {
+            wavePath.reset()
+            wavePath.apply {
                 moveTo(0f, h)
                 lineTo(0f, h * 0.45f)
                 for (i in 0 until waves) {
@@ -461,7 +494,8 @@ private fun MascotSearchHeroSection(
             }
             drawPath(wavePath, color = Color(0xFFE9ECEF))
 
-            val innerWhite = Path().apply {
+            innerWhitePath.reset()
+            innerWhitePath.apply {
                 moveTo(0f, h)
                 lineTo(0f, h * 0.72f)
                 for (i in 0 until waves) {
@@ -474,7 +508,7 @@ private fun MascotSearchHeroSection(
                 lineTo(w, h)
                 close()
             }
-            drawPath(innerWhite, color = PureWhiteCard)
+            drawPath(innerWhitePath, color = PureWhiteCard)
         }
     }
 }
@@ -482,9 +516,11 @@ private fun MascotSearchHeroSection(
 @Composable
 private fun CompactFeedFilterRow(
     selectedFilter: WorkerFeedFilter,
+    selectedDistanceFilter: WorkerDistanceFilter,
     selectedSort: WorkerSortOption,
     activeFilterCount: Int,
     onToggleWorkTypeFilter: (WorkerFeedFilter) -> Unit,
+    onSelectDistanceFilter: (WorkerDistanceFilter) -> Unit,
     onOpenFilterSheet: () -> Unit,
     onOpenSortSheet: () -> Unit
 ) {
@@ -494,6 +530,44 @@ private fun CompactFeedFilterRow(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.fillMaxWidth()
     ) {
+        items(
+            items = WorkerDistanceFilter.entries,
+            key = { dist -> "dist_${dist.name}" }
+        ) { distFilter ->
+            val selected = selectedDistanceFilter == distFilter
+            Surface(
+                onClick = { onSelectDistanceFilter(distFilter) },
+                shape = RoundedCornerShape(100.dp),
+                color = if (selected) ShiftBlueTint else PureWhiteCard,
+                border = BorderStroke(1.dp, if (selected) ShiftRoyalBlue else SlateBorder),
+                modifier = Modifier
+                    .height(48.dp)
+                    .padding(vertical = 6.dp)
+                    .testTag("distance_chip_${distFilter.name.lowercase()}")
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    if (distFilter == WorkerDistanceFilter.NEAREST) {
+                        Icon(
+                            imageVector = Icons.Default.LocationOn,
+                            contentDescription = null,
+                            tint = if (selected) ShiftRoyalBlue else SlateTextSecondary,
+                            modifier = Modifier.size(14.dp)
+                        )
+                    }
+                    Text(
+                        text = distFilter.label,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (selected) ShiftRoyalBlue else SlateTextPrimary
+                    )
+                }
+            }
+        }
+
         item(key = "filter_all") {
             val selected = selectedFilter == WorkerFeedFilter.ALL
             Surface(
@@ -607,7 +681,7 @@ private fun CompactFeedFilterRow(
         }
 
         item(key = "filter_sort") {
-            val isCustomSort = selectedSort != WorkerSortOption.RECOMMENDED
+            val isCustomSort = selectedSort != WorkerSortOption.NEAREST
             Surface(
                 onClick = onOpenSortSheet,
                 shape = RoundedCornerShape(100.dp),
@@ -684,19 +758,20 @@ fun WorkerJobCard(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("job_card_${job.id}"),
-        shape = RoundedCornerShape(18.dp),
+        shape = JobCardShape,
         colors = CardDefaults.cardColors(containerColor = PureWhiteCard),
-        border = BorderStroke(1.dp, SlateBorder)
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+        border = JobCardBorder
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
-            // Compulsory Top Shopfront Photo Banner (ContentScale.Crop)
+            // Compulsory Top Shopfront Photo Banner (fixed 156.dp height + ContentScale.Crop)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(164.dp)
+                    .height(156.dp)
             ) {
-                val photoCacheKey = remember(job.id, job.shopPhotoBase64.length) {
-                    "job_${job.id}_${job.shopPhotoBase64.length}_${job.shopPhotoBase64.take(16)}"
+                val photoCacheKey = remember(job.id, job.shopPhotoBase64.length, job.shopPhotoBase64.hashCode()) {
+                    ImageCompressor.jobPhotoCacheKey(job.id, job.shopPhotoBase64)
                 }
                 ShopPhotoImage(
                     base64 = job.shopPhotoBase64,
@@ -704,7 +779,7 @@ fun WorkerJobCard(
                     cacheKey = photoCacheKey,
                     modifier = Modifier
                         .fillMaxSize()
-                        .clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp))
+                        .clip(JobCardBannerShape)
                 )
 
                 val (badgeLabel, badgeColor) = when (job.hireType) {
@@ -713,7 +788,7 @@ fun WorkerJobCard(
                     else -> "Full-Time" to ShiftEmeraldGreen
                 }
                 Surface(
-                    shape = RoundedCornerShape(8.dp),
+                    shape = JobBadgeShape,
                     color = badgeColor,
                     modifier = Modifier
                         .align(Alignment.TopStart)
@@ -737,7 +812,7 @@ fun WorkerJobCard(
                 ) {
                     if (job.spotsLeft == 1) {
                         Surface(
-                            shape = RoundedCornerShape(8.dp),
+                            shape = JobBadgeShape,
                             color = ShiftRedTint
                         ) {
                             Text(
@@ -751,8 +826,8 @@ fun WorkerJobCard(
                         }
                     }
                     Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = Color.Black.copy(alpha = 0.72f)
+                        shape = JobBadgeShape,
+                        color = DistanceBadgeColor
                     ) {
                         Text(
                             text = job.distanceKm,
@@ -864,7 +939,7 @@ fun WorkerJobCard(
                         disabledContainerColor = ShiftGreenTint,
                         disabledContentColor = ShiftEmeraldGreen
                     ),
-                    shape = RoundedCornerShape(12.dp),
+                    shape = JobButtonShape,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(48.dp)
@@ -1063,11 +1138,16 @@ fun UrgentAndMyShiftsScreen(
                                 verticalArrangement = Arrangement.spacedBy(12.dp),
                                 modifier = Modifier.fillMaxSize()
                             ) {
-                                items(myApplications, key = { it.id }) { app ->
+                                items(
+                                    items = myApplications,
+                                    key = { it.id },
+                                    contentType = { "application_card" }
+                                ) { app ->
                                     Card(
-                                        shape = RoundedCornerShape(16.dp),
+                                        shape = JobCardShape,
                                         colors = CardDefaults.cardColors(containerColor = PureWhiteCard),
-                                        border = BorderStroke(1.dp, SlateBorder)
+                                        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+                                        border = JobCardBorder
                                     ) {
                                         Column(
                                             modifier = Modifier

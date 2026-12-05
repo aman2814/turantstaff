@@ -9,36 +9,126 @@ import android.os.Build
 import android.util.Base64
 import android.util.LruCache
 import androidx.annotation.DrawableRes
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import java.io.ByteArrayOutputStream
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 object ImageCompressor {
     private const val MAX_DIMENSION_PX = 720
     private const val INITIAL_JPEG_QUALITY = 65
     private const val MIN_JPEG_QUALITY = 30
     private const val MAX_BASE64_CHARS = 250_000
-    private const val DECODED_CACHE_MAX_BYTES = 12 * 1024 * 1024
+    private const val DECODED_BITMAP_CACHE_MAX_BYTES = 16 * 1024 * 1024
 
-    private val decodedBytesCache = object : LruCache<String, ByteArray>(DECODED_CACHE_MAX_BYTES) {
-        override fun sizeOf(key: String, value: ByteArray): Int = value.size.coerceAtLeast(1)
+    private val decodedBitmapCache = object : LruCache<String, ImageBitmap>(DECODED_BITMAP_CACHE_MAX_BYTES) {
+        override fun sizeOf(key: String, value: ImageBitmap): Int {
+            return (value.width * value.height * 4).coerceAtLeast(1)
+        }
     }
 
-    fun getCachedBytes(cacheKey: String): ByteArray? {
+    fun jobPhotoCacheKey(jobId: String, base64: String): String {
+        return "job_${jobId}_${base64.length}_${base64.hashCode()}"
+    }
+
+    suspend fun preCacheJobShopPhoto(jobId: String, base64: String): ImageBitmap? {
+        if (jobId.isBlank() || base64.isBlank()) return null
+        val key = jobPhotoCacheKey(jobId, base64)
+        return withContext(Dispatchers.IO) {
+            decodeBase64ToSampledImageBitmapCached(
+                cacheKey = key,
+                base64 = base64,
+                maxWidthPx = MAX_DIMENSION_PX
+            )
+        }
+    }
+
+    fun getCachedImageBitmap(cacheKey: String): ImageBitmap? {
         if (cacheKey.isBlank()) return null
-        return decodedBytesCache.get(cacheKey)
+        return decodedBitmapCache.get(cacheKey)
     }
 
-    fun decodeBase64ToBytesCached(cacheKey: String, base64: String): ByteArray? {
+    fun decodeBase64ToSampledImageBitmapCached(
+        cacheKey: String,
+        base64: String,
+        maxWidthPx: Int = MAX_DIMENSION_PX
+    ): ImageBitmap? {
         if (base64.isBlank()) return null
         val key = cacheKey.ifBlank {
-            "b64_${base64.length}_${base64.take(24)}_${base64.takeLast(16)}"
+            "b64_${base64.length}_${base64.hashCode()}"
         }
-        decodedBytesCache.get(key)?.let { return it }
-        val decoded = decodeBase64ToBytes(base64) ?: return null
-        if (decoded.isNotEmpty() && decoded.size <= DECODED_CACHE_MAX_BYTES / 4) {
-            decodedBytesCache.put(key, decoded)
+        decodedBitmapCache.get(key)?.let { return it }
+
+        val bytes = decodeBase64ToBytes(base64) ?: return null
+        if (bytes.isEmpty()) return null
+
+        val imageBitmap = try {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            val rawW = bounds.outWidth
+            val rawH = bounds.outHeight
+            if (rawW <= 0 || rawH <= 0) return null
+
+            val sampleSize = calculateInSampleSizeForWidth(rawW, maxWidthPx)
+            val decodeOpts = BitmapFactory.Options().apply {
+                inSampleSize = sampleSize
+                inPreferredConfig = Bitmap.Config.RGB_565
+            }
+            val sampled = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, decodeOpts)
+                ?: return null
+            val capped = scaleToMaxWidth(sampled, maxWidthPx)
+            if (capped !== sampled) {
+                sampled.recycle()
+            }
+            val result = capped.asImageBitmap()
+            result
+        } catch (_: Exception) {
+            null
+        } ?: return null
+
+        val estimatedBytes = imageBitmap.width * imageBitmap.height * 4
+        if (estimatedBytes <= DECODED_BITMAP_CACHE_MAX_BYTES / 3) {
+            decodedBitmapCache.put(key, imageBitmap)
         }
-        return decoded
+        return imageBitmap
+    }
+
+    fun decodeDrawableToSampledImageBitmapCached(
+        context: Context,
+        @DrawableRes resId: Int,
+        maxWidthPx: Int = MAX_DIMENSION_PX
+    ): ImageBitmap? {
+        val key = "drawable_${resId}_$maxWidthPx"
+        decodedBitmapCache.get(key)?.let { return it }
+
+        val imageBitmap = try {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeResource(context.resources, resId, bounds)
+            val rawW = bounds.outWidth
+            if (rawW <= 0) return null
+
+            val decodeOpts = BitmapFactory.Options().apply {
+                inSampleSize = calculateInSampleSizeForWidth(rawW, maxWidthPx)
+                inPreferredConfig = Bitmap.Config.RGB_565
+            }
+            val sampled = BitmapFactory.decodeResource(context.resources, resId, decodeOpts)
+                ?: return null
+            val capped = scaleToMaxWidth(sampled, maxWidthPx)
+            if (capped !== sampled) {
+                sampled.recycle()
+            }
+            capped.asImageBitmap()
+        } catch (_: Exception) {
+            null
+        } ?: return null
+
+        val estimatedBytes = imageBitmap.width * imageBitmap.height * 4
+        if (estimatedBytes <= DECODED_BITMAP_CACHE_MAX_BYTES / 3) {
+            decodedBitmapCache.put(key, imageBitmap)
+        }
+        return imageBitmap
     }
 
     fun compressBitmapToBase64(bitmap: Bitmap): String {
@@ -166,6 +256,26 @@ object ImageCompressor {
         val targetWidth = (bitmap.width * ratio).roundToInt().coerceAtLeast(1)
         val targetHeight = (bitmap.height * ratio).roundToInt().coerceAtLeast(1)
         return Bitmap.createScaledBitmap(bitmap, targetWidth, targetHeight, true)
+    }
+
+    private fun scaleToMaxWidth(bitmap: Bitmap, maxWidthPx: Int): Bitmap {
+        val width = bitmap.width
+        if (width <= maxWidthPx || width <= 0) return bitmap
+        val ratio = maxWidthPx.toFloat() / width.toFloat()
+        val targetWidth = maxWidthPx
+        val targetHeight = (bitmap.height * ratio).roundToInt().coerceAtLeast(1)
+        return Bitmap.createScaledBitmap(bitmap, targetWidth, targetHeight, true)
+    }
+
+    private fun calculateInSampleSizeForWidth(rawWidth: Int, reqMaxWidth: Int): Int {
+        var inSampleSize = 1
+        if (rawWidth > reqMaxWidth && reqMaxWidth > 0) {
+            val halfWidth = rawWidth / 2
+            while (halfWidth / inSampleSize >= reqMaxWidth) {
+                inSampleSize *= 2
+            }
+        }
+        return inSampleSize
     }
 
     private fun calculateInSampleSize(

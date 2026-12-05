@@ -27,12 +27,23 @@ service cloud.firestore {
       return resource.data;
     }
 
+    function isValidOptionalCoord(val, minVal, maxVal) {
+      return (val is float || val is int) && val >= minVal && val <= maxVal;
+    }
+
+    function isValidOptionalLocality(val) {
+      return val is string && val.size() >= 1 && val.size() <= 80;
+    }
+
     function isValidUser(data) {
       return data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 &&
              data.phone is string && data.phone.size() <= 20 &&
              data.name is string && data.name.size() >= 1 && data.name.size() <= 60 &&
              data.activeRole in ['employer', 'worker'] &&
              data.area is string && data.area.size() >= 1 && data.area.size() <= 80 &&
+             (!('latitude' in data) || isValidOptionalCoord(data.latitude, -90.0, 90.0)) &&
+             (!('longitude' in data) || isValidOptionalCoord(data.longitude, -180.0, 180.0)) &&
+             (!('locality' in data) || isValidOptionalLocality(data.locality)) &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
@@ -44,12 +55,16 @@ service cloud.firestore {
              data.landmark is string && data.landmark.size() <= 120 &&
              data.shopPhotoBase64 is string && data.shopPhotoBase64.size() >= 1 && data.shopPhotoBase64.size() <= 300000 &&
              data.photoVerified is bool &&
+             (!('latitude' in data) || isValidOptionalCoord(data.latitude, -90.0, 90.0)) &&
+             (!('longitude' in data) || isValidOptionalCoord(data.longitude, -180.0, 180.0)) &&
+             (!('locality' in data) || isValidOptionalLocality(data.locality)) &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
 
     function isValidWorkerProfile(data) {
       return data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 &&
+             (!('displayName' in data) || (data.displayName is string && data.displayName.size() <= 60)) &&
              data.skills is list && data.skills.size() <= 10 &&
              (data.skills.size() == 0 || data.skills[0] is string) &&
              data.expectedDailyPay is int && data.expectedDailyPay >= 100 && data.expectedDailyPay <= 10000 &&
@@ -58,6 +73,9 @@ service cloud.firestore {
              (data.reliabilityScore is float || data.reliabilityScore is int) &&
              data.reliabilityScore >= 1.0 && data.reliabilityScore <= 5.0 &&
              data.availableToday is bool &&
+             (!('latitude' in data) || isValidOptionalCoord(data.latitude, -90.0, 90.0)) &&
+             (!('longitude' in data) || isValidOptionalCoord(data.longitude, -180.0, 180.0)) &&
+             (!('locality' in data) || isValidOptionalLocality(data.locality)) &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
@@ -76,8 +94,12 @@ service cloud.firestore {
              data.shiftTiming is string && data.shiftTiming.size() >= 1 && data.shiftTiming.size() <= 60 &&
              data.landmark is string && data.landmark.size() >= 1 && data.landmark.size() <= 120 &&
              data.distanceKm is string && data.distanceKm.size() >= 1 && data.distanceKm.size() <= 20 &&
+             (!('latitude' in data) || isValidOptionalCoord(data.latitude, -90.0, 90.0)) &&
+             (!('longitude' in data) || isValidOptionalCoord(data.longitude, -180.0, 180.0)) &&
+             (!('locality' in data) || isValidOptionalLocality(data.locality)) &&
              data.spotsLeft is int && data.spotsLeft >= 1 && data.spotsLeft <= 50 &&
-             data.status in ['open', 'filled', 'completed'] &&
+             data.status in ['open', 'active', 'filled', 'completed'] &&
+             (!('createdAtMillis' in data) || (data.createdAtMillis is int && data.createdAtMillis >= 0)) &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
@@ -97,6 +119,9 @@ service cloud.firestore {
              (data.workerRating is float || data.workerRating is int) &&
              data.workerRating >= 1.0 && data.workerRating <= 5.0 &&
              data.workerDistanceKm is string && data.workerDistanceKm.size() >= 1 && data.workerDistanceKm.size() <= 20 &&
+             (!('workerLatitude' in data) || isValidOptionalCoord(data.workerLatitude, -90.0, 90.0)) &&
+             (!('workerLongitude' in data) || isValidOptionalCoord(data.workerLongitude, -180.0, 180.0)) &&
+             (!('workerLocality' in data) || isValidOptionalLocality(data.workerLocality)) &&
              data.payAmount is int && data.payAmount >= 100 && data.payAmount <= 200000 &&
              data.payUnit in ['per_day', 'per_month'] &&
              data.hireType in ['one_day', 'fixed_month', 'full_time'] &&
@@ -117,7 +142,7 @@ service cloud.firestore {
                        isOwner(uid) &&
                        incoming().uid == request.auth.uid &&
                        incoming().keys().hasAll(['uid', 'phone', 'name', 'activeRole', 'area', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['uid', 'phone', 'name', 'activeRole', 'area', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['uid', 'phone', 'name', 'activeRole', 'area', 'latitude', 'longitude', 'locality', 'createdAt', 'updatedAt']) &&
                        isValidUser(incoming());
 
       allow update: if isValidId(uid) &&
@@ -125,7 +150,7 @@ service cloud.firestore {
                        isValidUser(incoming()) &&
                        incoming().uid == existing().uid &&
                        incoming().createdAt == existing().createdAt &&
-                       incoming().diff(existing()).affectedKeys().hasOnly(['phone', 'name', 'activeRole', 'area', 'updatedAt']);
+                       incoming().diff(existing()).affectedKeys().hasOnly(['phone', 'name', 'activeRole', 'area', 'latitude', 'longitude', 'locality', 'updatedAt']);
 
       allow delete: if false;
     }
@@ -138,7 +163,7 @@ service cloud.firestore {
                        isOwner(uid) &&
                        incoming().uid == request.auth.uid &&
                        incoming().keys().hasAll(['uid', 'businessName', 'businessType', 'landmark', 'shopPhotoBase64', 'photoVerified', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['uid', 'businessName', 'businessType', 'landmark', 'shopPhotoBase64', 'photoVerified', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['uid', 'businessName', 'businessType', 'landmark', 'shopPhotoBase64', 'photoVerified', 'latitude', 'longitude', 'locality', 'createdAt', 'updatedAt']) &&
                        isValidEmployerProfile(incoming());
 
       allow update: if isValidId(uid) &&
@@ -146,20 +171,22 @@ service cloud.firestore {
                        isValidEmployerProfile(incoming()) &&
                        incoming().uid == existing().uid &&
                        incoming().createdAt == existing().createdAt &&
-                       incoming().diff(existing()).affectedKeys().hasOnly(['businessName', 'businessType', 'landmark', 'shopPhotoBase64', 'photoVerified', 'updatedAt']);
+                       incoming().diff(existing()).affectedKeys().hasOnly(['businessName', 'businessType', 'landmark', 'shopPhotoBase64', 'photoVerified', 'latitude', 'longitude', 'locality', 'updatedAt']);
 
       allow delete: if false;
     }
 
     match /worker_profiles/{uid} {
-      allow get: if isValidId(uid) && isOwner(uid);
-      allow list: if isSignedIn() && resource.data.uid == request.auth.uid;
+      allow get: if isValidId(uid) && isSignedIn() &&
+                    (isOwner(uid) || resource.data.availableToday == true);
+      allow list: if isSignedIn() &&
+                     (resource.data.uid == request.auth.uid || resource.data.availableToday == true);
 
       allow create: if isValidId(uid) &&
                        isOwner(uid) &&
                        incoming().uid == request.auth.uid &&
                        incoming().keys().hasAll(['uid', 'skills', 'expectedDailyPay', 'expectedMonthlyPay', 'idVerified', 'reliabilityScore', 'availableToday', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['uid', 'skills', 'expectedDailyPay', 'expectedMonthlyPay', 'idVerified', 'reliabilityScore', 'availableToday', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['uid', 'displayName', 'skills', 'expectedDailyPay', 'expectedMonthlyPay', 'idVerified', 'reliabilityScore', 'availableToday', 'latitude', 'longitude', 'locality', 'createdAt', 'updatedAt']) &&
                        isValidWorkerProfile(incoming());
 
       allow update: if isValidId(uid) &&
@@ -167,23 +194,23 @@ service cloud.firestore {
                        isValidWorkerProfile(incoming()) &&
                        incoming().uid == existing().uid &&
                        incoming().createdAt == existing().createdAt &&
-                       incoming().diff(existing()).affectedKeys().hasOnly(['skills', 'expectedDailyPay', 'expectedMonthlyPay', 'idVerified', 'reliabilityScore', 'availableToday', 'updatedAt']);
+                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'skills', 'expectedDailyPay', 'expectedMonthlyPay', 'idVerified', 'reliabilityScore', 'availableToday', 'latitude', 'longitude', 'locality', 'updatedAt']);
 
       allow delete: if false;
     }
 
     match /jobs/{jobId} {
       allow get: if isSignedIn() && isValidId(jobId) &&
-                    (resource.data.status == 'open' || resource.data.employerId == request.auth.uid);
+                    (resource.data.status in ['open', 'active'] || resource.data.employerId == request.auth.uid);
 
       allow list: if isSignedIn() &&
-                     (resource.data.status == 'open' || resource.data.employerId == request.auth.uid);
+                     (resource.data.status in ['open', 'active'] || resource.data.employerId == request.auth.uid);
 
       allow create: if isSignedIn() &&
                        isValidId(jobId) &&
                        incoming().employerId == request.auth.uid &&
                        incoming().keys().hasAll(['employerId', 'employerPhone', 'businessName', 'shopPhotoBase64', 'title', 'hireType', 'payAmount', 'payUnit', 'date', 'shiftTiming', 'landmark', 'distanceKm', 'spotsLeft', 'status', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['employerId', 'employerPhone', 'businessName', 'shopPhotoBase64', 'title', 'hireType', 'durationMonths', 'payAmount', 'payUnit', 'date', 'shiftTiming', 'landmark', 'distanceKm', 'spotsLeft', 'status', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['employerId', 'employerPhone', 'businessName', 'shopPhotoBase64', 'title', 'hireType', 'durationMonths', 'payAmount', 'payUnit', 'date', 'shiftTiming', 'landmark', 'distanceKm', 'latitude', 'longitude', 'locality', 'spotsLeft', 'status', 'createdAtMillis', 'createdAt', 'updatedAt']) &&
                        isValidJob(incoming());
 
       allow update: if isSignedIn() &&
@@ -193,7 +220,7 @@ service cloud.firestore {
                        existing().status != 'completed' &&
                        incoming().employerId == existing().employerId &&
                        incoming().createdAt == existing().createdAt &&
-                       incoming().diff(existing()).affectedKeys().hasOnly(['status', 'spotsLeft', 'title', 'payAmount', 'payUnit', 'date', 'shiftTiming', 'landmark', 'updatedAt']);
+                       incoming().diff(existing()).affectedKeys().hasOnly(['status', 'spotsLeft', 'title', 'payAmount', 'payUnit', 'date', 'shiftTiming', 'landmark', 'latitude', 'longitude', 'locality', 'updatedAt']);
 
       allow delete: if isSignedIn() && isValidId(jobId) && existing().employerId == request.auth.uid;
     }
@@ -216,9 +243,9 @@ service cloud.firestore {
                        incoming().status == 'applied' &&
                        incoming().contactUnlocked == false &&
                        incoming().keys().hasAll(['jobId', 'jobTitle', 'employerId', 'employerPhone', 'businessName', 'workerId', 'workerName', 'workerPhone', 'workerSkills', 'workerVerified', 'workerRating', 'workerDistanceKm', 'payAmount', 'payUnit', 'hireType', 'date', 'shiftTiming', 'landmark', 'status', 'contactUnlocked', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['jobId', 'jobTitle', 'employerId', 'employerPhone', 'businessName', 'workerId', 'workerName', 'workerPhone', 'workerSkills', 'workerVerified', 'workerRating', 'workerDistanceKm', 'payAmount', 'payUnit', 'hireType', 'date', 'shiftTiming', 'landmark', 'status', 'contactUnlocked', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['jobId', 'jobTitle', 'employerId', 'employerPhone', 'businessName', 'workerId', 'workerName', 'workerPhone', 'workerSkills', 'workerVerified', 'workerRating', 'workerDistanceKm', 'workerLatitude', 'workerLongitude', 'workerLocality', 'payAmount', 'payUnit', 'hireType', 'date', 'shiftTiming', 'landmark', 'status', 'contactUnlocked', 'createdAt', 'updatedAt']) &&
                        exists(/databases/$(database)/documents/jobs/$(incoming().jobId)) &&
-                       get(/databases/$(database)/documents/jobs/$(incoming().jobId)).data.status == 'open' &&
+                       get(/databases/$(database)/documents/jobs/$(incoming().jobId)).data.status in ['open', 'active'] &&
                        get(/databases/$(database)/documents/jobs/$(incoming().jobId)).data.employerId == incoming().employerId;
 
       allow update: if isSignedIn() &&

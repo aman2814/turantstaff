@@ -1,10 +1,13 @@
 package com.example
 
+import android.Manifest
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -50,18 +53,23 @@ import com.example.data.attemptAutoSignIn
 import com.example.data.authStateFlow
 import com.example.data.signOutUser
 import com.example.model.CuratedJobsFeed
+import com.example.model.NearbyWorkerListing
+import com.example.model.SortedApplicantItem
 import com.example.model.UiState
 import com.example.model.UserProfile
+import com.example.model.WorkerDistanceFilter
 import com.example.model.WorkerFeedFilter
 import com.example.model.WorkerSortOption
 import com.example.ui.components.CurvedNavItem
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.FilterWorkBottomSheet
+import com.example.ui.components.LocationPromptDialog
 import com.example.ui.components.SortWorkBottomSheet
 import com.example.ui.components.TurantCurvedBottomNavBar
 import com.example.ui.components.TurantStaffTopHeader
 import com.example.ui.screens.ApplicantsBookingsScreen
 import com.example.ui.screens.AuthScreen
+import com.example.ui.screens.MobileNumberOnboardingScreen
 import com.example.ui.screens.MyShopScreen
 import com.example.ui.screens.NearbyWorkScreen
 import com.example.ui.screens.PostWorkScreen
@@ -69,14 +77,17 @@ import com.example.ui.screens.RoleSelectionScreen
 import com.example.ui.screens.TurantMascotSplash
 import com.example.ui.screens.UrgentAndMyShiftsScreen
 import com.example.ui.screens.WorkerProfileAndSettingsScreen
+import com.example.ui.screens.hasSavedMobileNumber
 import com.example.ui.theme.PureWhiteCard
 import com.example.ui.theme.ShiftBuddyTheme
 import com.example.ui.theme.ShiftRoyalBlue
 import com.example.util.AdMobConfig
+import com.example.util.LocationHelper
 import com.example.viewmodel.ShiftBuddyViewModel
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -134,6 +145,7 @@ fun TurantStaffRootApp() {
                 AuthenticatedTurantStaffShell(
                     currentUserId = uid,
                     authPhone = user.phoneNumber.orEmpty(),
+                    isSplashVisible = showSplash,
                     onLogout = {
                         signOutUser(credentialManager = credentialManager, scope = scope)
                     }
@@ -155,6 +167,7 @@ fun TurantStaffRootApp() {
 private fun AuthenticatedTurantStaffShell(
     currentUserId: String,
     authPhone: String,
+    isSplashVisible: Boolean,
     onLogout: () -> Unit
 ) {
     val context = LocalContext.current
@@ -179,14 +192,19 @@ private fun AuthenticatedTurantStaffShell(
     val employerJobsState by viewModel.employerJobsState.collectAsStateWithLifecycle()
     val workerAppsState by viewModel.workerApplicationsState.collectAsStateWithLifecycle()
     val employerAppsState by viewModel.employerApplicationsState.collectAsStateWithLifecycle()
+    val sortedEmployerApplicantsState by viewModel.sortedEmployerApplicantsState.collectAsStateWithLifecycle()
+    val nearbyWorkersState by viewModel.nearbyWorkersState.collectAsStateWithLifecycle()
     val selectedFilter by viewModel.selectedFilter.collectAsStateWithLifecycle()
+    val selectedDistanceFilter by viewModel.selectedDistanceFilter.collectAsStateWithLifecycle()
     val selectedSkillsFilter by viewModel.selectedSkillsFilter.collectAsStateWithLifecycle()
     val selectedSort by viewModel.selectedSort.collectAsStateWithLifecycle()
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
+    val scrollToFeedTopTrigger by viewModel.scrollToFeedTopTrigger.collectAsStateWithLifecycle()
     val actionMessage by viewModel.actionMessage.collectAsStateWithLifecycle()
     val isBusy by viewModel.isBusy.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
+    var pendingCapturedPhone by rememberSaveable(currentUserId) { mutableStateOf("") }
 
     LaunchedEffect(actionMessage) {
         val msg = actionMessage
@@ -221,12 +239,28 @@ private fun AuthenticatedTurantStaffShell(
         }
         is UiState.Success -> {
             val userProfile = uState.data
+            val resolvedAuthPhone = authPhone.takeIf { hasSavedMobileNumber(it) } ?: pendingCapturedPhone
             if (userProfile == null) {
-                RoleSelectionScreen(
+                if (!hasSavedMobileNumber(resolvedAuthPhone)) {
+                    MobileNumberOnboardingScreen(
+                        isBusy = false,
+                        onSaveMobile = { formatted -> pendingCapturedPhone = formatted },
+                        onLogout = onLogout
+                    )
+                } else {
+                    RoleSelectionScreen(
+                        isBusy = isBusy,
+                        initialPhone = resolvedAuthPhone,
+                        onCreateProfile = { name, phone, role, area ->
+                            viewModel.createUserProfile(name, phone, role, area)
+                        }
+                    )
+                }
+            } else if (!hasSavedMobileNumber(userProfile.phone)) {
+                MobileNumberOnboardingScreen(
                     isBusy = isBusy,
-                    onCreateProfile = { name, phone, role, area ->
-                        viewModel.createUserProfile(name, phone, role, area)
-                    }
+                    onSaveMobile = { formatted -> viewModel.updateUserPhone(formatted) },
+                    onLogout = onLogout
                 )
             } else {
                 TurantThreeTabShell(
@@ -239,11 +273,16 @@ private fun AuthenticatedTurantStaffShell(
                     employerJobsState = employerJobsState,
                     workerAppsState = workerAppsState,
                     employerAppsState = employerAppsState,
+                    sortedEmployerApplicantsState = sortedEmployerApplicantsState,
+                    nearbyWorkersState = nearbyWorkersState,
                     selectedFilter = selectedFilter,
+                    selectedDistanceFilter = selectedDistanceFilter,
                     selectedSkillsFilter = selectedSkillsFilter,
                     selectedSort = selectedSort,
                     searchQuery = searchQuery,
+                    scrollToFeedTopTrigger = scrollToFeedTopTrigger,
                     isBusy = isBusy,
+                    isSplashVisible = isSplashVisible,
                     snackbarHostState = snackbarHostState,
                     viewModel = viewModel,
                     onLogout = onLogout
@@ -264,15 +303,82 @@ private fun TurantThreeTabShell(
     employerJobsState: UiState<List<com.example.model.JobPosting>>,
     workerAppsState: UiState<List<com.example.model.JobApplication>>,
     employerAppsState: UiState<List<com.example.model.JobApplication>>,
+    sortedEmployerApplicantsState: UiState<List<SortedApplicantItem>>,
+    nearbyWorkersState: UiState<List<NearbyWorkerListing>>,
     selectedFilter: WorkerFeedFilter,
+    selectedDistanceFilter: WorkerDistanceFilter,
     selectedSkillsFilter: Set<String>,
     selectedSort: WorkerSortOption,
     searchQuery: String,
+    scrollToFeedTopTrigger: Int,
     isBusy: Boolean,
+    isSplashVisible: Boolean,
     snackbarHostState: SnackbarHostState,
     viewModel: ShiftBuddyViewModel,
     onLogout: () -> Unit
 ) {
+    val context = LocalContext.current
+    val locationScope = rememberCoroutineScope()
+    var showLocationPrompt by rememberSaveable(userProfile.uid) { mutableStateOf(false) }
+    var locationPromptManualMode by rememberSaveable(userProfile.uid) { mutableStateOf(false) }
+    var hasTriggeredPostLoginLocation by rememberSaveable(userProfile.uid) { mutableStateOf(false) }
+    var isResolvingLocation by remember { mutableStateOf(false) }
+
+    val fetchAndSaveGpsLocation = remember(context, viewModel) {
+        {
+            locationScope.launch {
+                isResolvingLocation = true
+                val resolved = LocationHelper.fetchCurrentLocation(context)
+                isResolvingLocation = false
+                if (resolved != null) {
+                    viewModel.updateUserLocation(
+                        latitude = resolved.latitude,
+                        longitude = resolved.longitude,
+                        locality = resolved.locality
+                    )
+                    showLocationPrompt = false
+                } else {
+                    locationPromptManualMode = true
+                    showLocationPrompt = true
+                }
+            }
+        }
+    }
+
+    val locationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { permissions ->
+        val granted = permissions[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+            permissions[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+        if (granted) {
+            fetchAndSaveGpsLocation()
+        } else {
+            locationPromptManualMode = true
+            showLocationPrompt = true
+        }
+    }
+
+    LaunchedEffect(isSplashVisible, userProfile.uid) {
+        if (!isSplashVisible && !hasTriggeredPostLoginLocation) {
+            hasTriggeredPostLoginLocation = true
+            if (LocationHelper.hasLocationPermission(context)) {
+                locationScope.launch {
+                    val resolved = LocationHelper.fetchCurrentLocation(context)
+                    if (resolved != null) {
+                        viewModel.updateUserLocation(
+                            latitude = resolved.latitude,
+                            longitude = resolved.longitude,
+                            locality = resolved.locality
+                        )
+                    }
+                }
+            } else {
+                locationPromptManualMode = false
+                showLocationPrompt = true
+            }
+        }
+    }
+
     val activeRole = userProfile.activeRole
     val isEmployer = activeRole == "employer"
 
@@ -339,6 +445,36 @@ private fun TurantThreeTabShell(
         }
 
         val activeFilterCount = (if (selectedFilter != WorkerFeedFilter.ALL) 1 else 0) + selectedSkillsFilter.size
+
+        if (showLocationPrompt) {
+            LocationPromptDialog(
+                currentLocality = userProfile.locality.ifBlank { userProfile.area },
+                initialManualMode = locationPromptManualMode,
+                isResolvingLocation = isResolvingLocation,
+                onAllowLocation = {
+                    if (LocationHelper.hasLocationPermission(context)) {
+                        fetchAndSaveGpsLocation()
+                    } else {
+                        locationPermissionLauncher.launch(
+                            arrayOf(
+                                Manifest.permission.ACCESS_FINE_LOCATION,
+                                Manifest.permission.ACCESS_COARSE_LOCATION
+                            )
+                        )
+                    }
+                },
+                onSelectManualArea = { selectedArea ->
+                    val (lat, lng) = LocationHelper.coordinatesForLocality(selectedArea)
+                    viewModel.updateUserLocation(
+                        latitude = lat,
+                        longitude = lng,
+                        locality = selectedArea
+                    )
+                    showLocationPrompt = false
+                },
+                onDismiss = { showLocationPrompt = false }
+            )
+        }
 
         if (showFilterSheet) {
             FilterWorkBottomSheet(
@@ -408,17 +544,24 @@ private fun TurantThreeTabShell(
                         ) {
                             composable(WorkerRoutes.HOME) {
                                 NearbyWorkScreen(
-                                    userArea = userProfile.area,
+                                    userArea = userProfile.locality.ifBlank { userProfile.area },
                                     searchQuery = searchQuery,
                                     curatedFeedState = curatedFeedState,
                                     appliedJobIds = appliedJobIds,
                                     selectedFilter = selectedFilter,
+                                    selectedDistanceFilter = selectedDistanceFilter,
                                     selectedSort = selectedSort,
                                     activeFilterCount = activeFilterCount,
                                     hasActiveFilters = hasActiveFilters,
                                     isBusy = isBusy,
+                                    scrollToTopTrigger = scrollToFeedTopTrigger,
                                     onSearchQueryChange = viewModel::setSearchQuery,
                                     onToggleWorkTypeFilter = viewModel::toggleWorkTypeFilter,
+                                    onSelectDistanceFilter = viewModel::setDistanceFilter,
+                                    onOpenLocationPicker = {
+                                        locationPromptManualMode = false
+                                        showLocationPrompt = true
+                                    },
                                     onOpenFilterSheet = { showFilterSheet = true },
                                     onOpenSortSheet = { showSortSheet = true },
                                     onResetFilters = viewModel::resetFilters,
@@ -483,8 +626,14 @@ private fun TurantThreeTabShell(
                             }
                             composable(EmployerRoutes.APPLICANTS) {
                                 ApplicantsBookingsScreen(
+                                    employerArea = userProfile.locality.ifBlank { userProfile.area },
                                     employerJobsState = employerJobsState,
-                                    applicationsState = employerAppsState,
+                                    sortedApplicantsState = sortedEmployerApplicantsState,
+                                    nearbyWorkersState = nearbyWorkersState,
+                                    onOpenLocationPicker = {
+                                        locationPromptManualMode = false
+                                        showLocationPrompt = true
+                                    },
                                     onUnlockContact = viewModel::unlockApplicantContact,
                                     onMarkCompleted = viewModel::markShiftCompleted
                                 )

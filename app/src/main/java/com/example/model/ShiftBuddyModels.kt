@@ -23,6 +23,9 @@ data class UserProfile(
     val name: String = "",
     val activeRole: String = "worker", // "employer" | "worker"
     val area: String = "Wellesley Ganj",
+    val latitude: Double? = null,
+    val longitude: Double? = null,
+    val locality: String = "Wellesley Ganj",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
@@ -38,6 +41,9 @@ data class EmployerProfile(
     val landmark: String = "",
     val shopPhotoBase64: String = "",
     val photoVerified: Boolean = true,
+    val latitude: Double? = null,
+    val longitude: Double? = null,
+    val locality: String = "Wellesley Ganj",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
@@ -48,12 +54,16 @@ data class EmployerProfile(
 data class WorkerProfile(
     @DocumentId val id: String = "",
     val uid: String = "",
+    val displayName: String = "",
     val skills: List<String> = emptyList(),
     val expectedDailyPay: Int = 550,
     val expectedMonthlyPay: Int = 12500,
     val idVerified: Boolean = true,
     val reliabilityScore: Double = 4.9,
     val availableToday: Boolean = true,
+    val latitude: Double? = null,
+    val longitude: Double? = null,
+    val locality: String = "Wellesley Ganj",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
@@ -76,8 +86,12 @@ data class JobPosting(
     val shiftTiming: String = "9 AM - 6 PM",
     val landmark: String = "Wellesley Ganj",
     val distanceKm: String = "0.8 km",
+    val latitude: Double? = null,
+    val longitude: Double? = null,
+    val locality: String = "Wellesley Ganj",
     val spotsLeft: Int = 1,
-    val status: String = "open", // "open" | "filled" | "completed"
+    val status: String = "open", // "open" | "active" | "filled" | "completed"
+    val createdAtMillis: Long = 0L,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
@@ -99,6 +113,9 @@ data class JobApplication(
     val workerVerified: Boolean = true,
     val workerRating: Double = 4.9,
     val workerDistanceKm: String = "0.9 km",
+    val workerLatitude: Double? = null,
+    val workerLongitude: Double? = null,
+    val workerLocality: String = "Wellesley Ganj",
     val payAmount: Int = 500,
     val payUnit: String = "per_day",
     val hireType: String = "one_day",
@@ -119,10 +136,17 @@ enum class WorkerFeedFilter(val label: String) {
     MONTHLY_10K_15K("₹10k–15k Monthly")
 }
 
+enum class WorkerDistanceFilter(val label: String) {
+    NEAREST("Nearest"),
+    WITHIN_2_KM("Within 2 km"),
+    WELLESLEY_GANJ("Wellesley Ganj"),
+    ALL_AREAS("All Areas")
+}
+
 enum class WorkerSortOption(val label: String) {
+    NEAREST("Nearest First"),
     RECOMMENDED("Recommended"),
     HIGHEST_PAY("Highest Pay"),
-    NEAREST("Nearest First"),
     ONE_DAY_FIRST("1-Day Urgent First")
 }
 
@@ -131,5 +155,20 @@ data class CuratedJobsFeed(
     val allFilteredJobs: List<JobPosting> = emptyList(),
     val urgentShifts: List<JobPosting> = emptyList(),
     val nearbyShops: List<JobPosting> = emptyList(),
-    val monthlyJobs: List<JobPosting> = emptyList()
+    val monthlyJobs: List<JobPosting> = emptyList(),
+    val distanceKmByJobId: Map<String, Double> = emptyMap()
+)
+
+@Immutable
+data class SortedApplicantItem(
+    val application: JobApplication,
+    val distanceKm: Double,
+    val distanceLabel: String
+)
+
+@Immutable
+data class NearbyWorkerListing(
+    val worker: WorkerProfile,
+    val distanceKm: Double,
+    val distanceLabel: String
 )
