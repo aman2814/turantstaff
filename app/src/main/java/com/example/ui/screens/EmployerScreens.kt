@@ -74,7 +74,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.ui.text.style.TextOverflow
 import com.example.R
+import com.example.localization.LocalStrings
 import com.example.model.EmployerProfile
 import com.example.model.JobApplication
 import com.example.model.JobPosting
@@ -647,6 +650,7 @@ fun ApplicantsBookingsScreen(
     onUnlockContact: (applicationId: String, workerName: String, usedFallback: Boolean) -> Unit,
     onMarkCompleted: (applicationId: String) -> Unit
 ) {
+    val strings = LocalStrings.current
     val context = LocalContext.current
     val activity = context as? Activity
     var pendingUnlockApp by remember { mutableStateOf<JobApplication?>(null) }
@@ -744,13 +748,13 @@ fun ApplicantsBookingsScreen(
                             )
                             Column {
                                 Text(
-                                    text = "Mirzapur, $safeArea",
+                                    text = "${strings.cityMirzapurPrefix} $safeArea",
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold,
                                     color = SlateTextPrimary
                                 )
                                 Text(
-                                    text = "Staff & applicants sorted nearest to your shop",
+                                    text = strings.staffSortedNearestSubtitle,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = SlateTextSecondary
                                 )
@@ -761,7 +765,7 @@ fun ApplicantsBookingsScreen(
                             color = ShiftBlueTint
                         ) {
                             Text(
-                                text = "Change",
+                                text = strings.changeLabel,
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = ShiftRoyalBlue,
@@ -793,13 +797,13 @@ fun ApplicantsBookingsScreen(
                         )
                         Column {
                             Text(
-                                text = "2-Hour Backup Replacement Guarantee",
+                                text = strings.backupGuaranteeTitle,
                                 style = MaterialTheme.typography.titleSmall,
                                 color = ShiftRoyalBlue,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "Verified local workers confirm 2 hours before shift start.",
+                                text = strings.backupGuaranteeDesc,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = SlateTextSecondary
                             )
@@ -816,14 +820,14 @@ fun ApplicantsBookingsScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Your Live Posted Jobs (${employerJobs.size})",
+                            text = "${strings.yourLivePostedJobs} (${employerJobs.size})",
                             style = MaterialTheme.typography.titleMedium,
                             color = SlateTextPrimary,
                             fontWeight = FontWeight.Bold
                         )
                         Surface(shape = RoundedCornerShape(8.dp), color = ShiftGreenTint) {
                             Text(
-                                text = "Live in Feed",
+                                text = strings.liveInFeedBadge,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = ShiftEmeraldGreen,
                                 fontWeight = FontWeight.Bold,
@@ -848,14 +852,14 @@ fun ApplicantsBookingsScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Applicants ($openJobsCount Posted Jobs)",
+                        text = "${strings.applicantsHeaderPrefix} ($openJobsCount)",
                         style = MaterialTheme.typography.titleLarge,
                         color = SlateTextPrimary,
                         fontWeight = FontWeight.Bold
                     )
                     Surface(shape = RoundedCornerShape(8.dp), color = ShiftBlueTint) {
                         Text(
-                            text = "Nearest First",
+                            text = strings.nearestFirstBadge,
                             style = MaterialTheme.typography.labelSmall,
                             color = ShiftRoyalBlue,
                             fontWeight = FontWeight.SemiBold,
@@ -893,7 +897,7 @@ fun ApplicantsBookingsScreen(
                 is UiState.Error -> {
                     item(key = "apps_error", contentType = "error") {
                         EmptyStateCard(
-                            title = "Unable to load applicants",
+                            title = strings.noApplicantsTitle,
                             subtitle = sortedApplicantsState.message
                         )
                     }
@@ -902,8 +906,8 @@ fun ApplicantsBookingsScreen(
                     if (sortedApplicantsState.data.isEmpty()) {
                         item(key = "apps_empty", contentType = "empty") {
                             EmptyStateCard(
-                                title = "No applicants yet",
-                                subtitle = "Post a shift in Post Work or check nearby available staff below."
+                                title = strings.noApplicantsTitle,
+                                subtitle = strings.noApplicantsSubtitle
                             )
                         }
                     } else {
@@ -947,7 +951,7 @@ fun ApplicantsBookingsScreen(
                                 modifier = Modifier.size(22.dp)
                             )
                             Text(
-                                text = "Nearby Available Staff ($staffCount)",
+                                text = "${strings.nearbyAvailableStaffPrefix} ($staffCount)",
                                 style = MaterialTheme.typography.titleLarge,
                                 color = SlateTextPrimary,
                                 fontWeight = FontWeight.Bold
@@ -955,7 +959,7 @@ fun ApplicantsBookingsScreen(
                         }
                     }
                     Text(
-                        text = "Workers active today sorted nearest to $safeArea",
+                        text = "${strings.workersActiveTodayPrefix} $safeArea",
                         style = MaterialTheme.typography.bodySmall,
                         color = SlateTextSecondary
                     )
@@ -978,7 +982,7 @@ fun ApplicantsBookingsScreen(
                 is UiState.Error -> {
                     item(key = "workers_error", contentType = "error") {
                         EmptyStateCard(
-                            title = "Unable to load nearby staff",
+                            title = strings.noWorkersNearbyTitle,
                             subtitle = nearbyWorkersState.message
                         )
                     }
@@ -987,8 +991,8 @@ fun ApplicantsBookingsScreen(
                     if (nearbyWorkersState.data.isEmpty()) {
                         item(key = "workers_empty", contentType = "empty") {
                             EmptyStateCard(
-                                title = "No available workers nearby right now",
-                                subtitle = "Workers who switch on Available Today appear here sorted nearest first."
+                                title = strings.noWorkersNearbyTitle,
+                                subtitle = strings.noWorkersNearbySubtitle
                             )
                         }
                     } else {
@@ -1318,6 +1322,7 @@ private fun ApplicantCard(
             )
 
             if (!app.contactUnlocked) {
+                val strings = LocalStrings.current
                 Button(
                     onClick = onUnlockClick,
                     colors = ButtonDefaults.buttonColors(
@@ -1327,7 +1332,7 @@ private fun ApplicantCard(
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(50.dp)
+                        .defaultMinSize(minHeight = 50.dp)
                         .testTag("watch_ad_unlock_${app.id}")
                 ) {
                     Icon(
@@ -1337,11 +1342,14 @@ private fun ApplicantCard(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "Watch Ad to Unlock Call & WhatsApp (Free)",
-                        style = MaterialTheme.typography.labelLarge
+                        text = strings.watchAdUnlockButton,
+                        style = MaterialTheme.typography.labelLarge,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             } else {
+                val strings = LocalStrings.current
                 DirectConnectRow(
                     phone = app.workerPhone,
                     whatsappMessage = "Namaste ${app.workerName}! Your TurantStaff application for ${app.jobTitle} at ${app.businessName} (${app.date}, ${app.shiftTiming}) is accepted. Landmark: ${app.landmark}.",
@@ -1355,17 +1363,22 @@ private fun ApplicantCard(
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(48.dp)
+                            .defaultMinSize(minHeight = 48.dp)
                             .testTag("mark_completed_${app.id}")
                     ) {
                         Icon(
                             imageVector = Icons.Default.CheckCircle,
-                            contentDescription = "Mark completed",
+                            contentDescription = strings.markShiftCompletedButton,
                             tint = ShiftRoyalBlue,
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Mark Shift Completed", color = ShiftRoyalBlue)
+                        Text(
+                            text = strings.markShiftCompletedButton,
+                            color = ShiftRoyalBlue,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
             }
@@ -1392,6 +1405,7 @@ fun MyShopScreen(
     onSwitchToWorker: () -> Unit,
     onLogout: () -> Unit
 ) {
+    val strings = LocalStrings.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
@@ -1450,7 +1464,7 @@ fun MyShopScreen(
                     border = BorderStroke(1.dp, SlateBorder)
                 ) {
                     Column(modifier = Modifier.padding(14.dp)) {
-                        Text("Active Jobs", style = MaterialTheme.typography.bodySmall, color = SlateTextSecondary)
+                        Text(strings.activeJobsLabel, style = MaterialTheme.typography.bodySmall, color = SlateTextSecondary)
                         Text(
                             "$postedJobsCount",
                             style = MaterialTheme.typography.headlineMedium,
@@ -1466,7 +1480,7 @@ fun MyShopScreen(
                     border = BorderStroke(1.dp, SlateBorder)
                 ) {
                     Column(modifier = Modifier.padding(14.dp)) {
-                        Text("Applicants", style = MaterialTheme.typography.bodySmall, color = SlateTextSecondary)
+                        Text(strings.applicantsHeaderPrefix, style = MaterialTheme.typography.bodySmall, color = SlateTextSecondary)
                         Text(
                             "$applicantsCount",
                             style = MaterialTheme.typography.headlineMedium,
@@ -1494,7 +1508,7 @@ fun MyShopScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("My Shop Profile", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        Text(strings.myShopProfileTitle, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                         if (shopPhotoBase64.isNotBlank()) ShopVerifiedBadge()
                     }
 
@@ -1503,7 +1517,7 @@ fun MyShopScreen(
                         contentDescription = "Shopfront photo",
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(150.dp)
+                            .height(180.dp)
                             .clip(RoundedCornerShape(12.dp))
                     )
 
@@ -1516,45 +1530,45 @@ fun MyShopScreen(
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(48.dp)
+                            .defaultMinSize(minHeight = 48.dp)
                     ) {
                         Icon(Icons.Default.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Update Shopfront Photo")
+                        Text(strings.updateShopPhotoButton, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
 
                     OutlinedTextField(
                         value = businessName,
                         onValueChange = { businessName = it },
-                        label = { Text("Business / Shop Name *") },
+                        label = { Text(strings.shopNameLabel) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
                     OutlinedTextField(
                         value = businessType,
                         onValueChange = { businessType = it },
-                        label = { Text("Business Type (e.g. Kirana, Garments)") },
+                        label = { Text("Business Type (Kirana, Garments...)") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
                     OutlinedTextField(
                         value = landmark,
                         onValueChange = { landmark = it },
-                        label = { Text("Shop Landmark") },
+                        label = { Text(strings.landmarkLabel) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
                     OutlinedTextField(
                         value = ownerName,
                         onValueChange = { ownerName = it },
-                        label = { Text("Owner Name *") },
+                        label = { Text(strings.fullNameRequired) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
                     OutlinedTextField(
                         value = phone,
                         onValueChange = { phone = it },
-                        label = { Text("Shop Contact Number") },
+                        label = { Text(strings.mobileInputLabel) },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                         modifier = Modifier.fillMaxWidth()
@@ -1585,9 +1599,9 @@ fun MyShopScreen(
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(48.dp)
+                            .defaultMinSize(minHeight = 48.dp)
                     ) {
-                        Text("Save Shop Details", style = MaterialTheme.typography.labelLarge)
+                        Text(strings.saveShopDetailsButton, style = MaterialTheme.typography.labelLarge)
                     }
                 }
             }
@@ -1598,12 +1612,17 @@ fun MyShopScreen(
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(48.dp)
+                    .defaultMinSize(minHeight = 48.dp)
                     .testTag("switch_to_worker_button")
             ) {
                 Icon(Icons.Default.SwapHoriz, contentDescription = null, tint = ShiftEmeraldGreen)
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("Switch to Worker Mode (Find Work)", color = ShiftEmeraldGreen)
+                Text(
+                    text = strings.switchToWorkerButton,
+                    color = ShiftEmeraldGreen,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
 
             OutlinedButton(
@@ -1612,12 +1631,12 @@ fun MyShopScreen(
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(48.dp)
+                    .defaultMinSize(minHeight = 48.dp)
                     .testTag("employer_logout_button")
             ) {
                 Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null, tint = ShiftUrgentRed)
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("Logout", color = ShiftUrgentRed)
+                Text(strings.logoutLabel, color = ShiftUrgentRed)
             }
         }
     }

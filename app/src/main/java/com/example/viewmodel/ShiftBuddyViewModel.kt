@@ -4,12 +4,14 @@ import android.content.Context
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.JobsPageResult
 import com.example.data.ShiftBuddyRepository
 import com.example.model.CuratedJobsFeed
 import com.example.model.EmployerProfile
 import com.example.model.JobApplication
 import com.example.model.JobPosting
 import com.example.model.NearbyWorkerListing
+import com.example.model.ShopReview
 import com.example.model.SortedApplicantItem
 import com.example.model.UiState
 import com.example.model.UserProfile
@@ -19,9 +21,11 @@ import com.example.model.WorkerProfile
 import com.example.model.WorkerSortOption
 import com.example.util.ImageCompressor
 import com.example.util.LocationHelper
+import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -31,12 +35,14 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
-@OptIn(FlowPreview::class)
+@OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
 class ShiftBuddyViewModel(
     private val repository: ShiftBuddyRepository,
     private val currentUserId: String
@@ -61,27 +67,70 @@ class ShiftBuddyViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), null)
 
     private val _optimisticJobs = MutableStateFlow<List<JobPosting>>(emptyList())
+    private val _extraPagedJobs = MutableStateFlow<List<JobPosting>>(emptyList())
     private val _justPostedJobIds = MutableStateFlow<List<String>>(emptyList())
+
+    private var _pageOneLastSnapshot: DocumentSnapshot? = null
+    private var _pagedLastSnapshot: DocumentSnapshot? = null
+    private val _hasMoreJobs = MutableStateFlow(false)
+    val hasMoreJobs: StateFlow<Boolean> = _hasMoreJobs.asStateFlow()
+
+    private val _isLoadingMoreJobs = MutableStateFlow(false)
+    val isLoadingMoreJobs: StateFlow<Boolean> = _isLoadingMoreJobs.asStateFlow()
 
     private val _scrollToFeedTopTrigger = MutableStateFlow(0)
     val scrollToFeedTopTrigger: StateFlow<Int> = _scrollToFeedTopTrigger.asStateFlow()
 
     val openJobsState: StateFlow<UiState<List<JobPosting>>> = combine(
-        repository.observeOpenJobs(currentUserId)
-            .map<List<JobPosting>, UiState<List<JobPosting>>> { UiState.Success(it) }
+        repository.observeOpenJobsPaged(currentUserId, pageSize = 15)
+            .map<JobsPageResult, UiState<JobsPageResult>> { page ->
+                _pageOneLastSnapshot = page.lastSnapshot
+                if (_pagedLastSnapshot == null) {
+                    _hasMoreJobs.value = page.hasMore
+                }
+                UiState.Success(page)
+            }
             .catch { emit(UiState.Error(unwrapFirestoreMessage(it, "Failed to load nearby work"))) },
+        _extraPagedJobs,
         _optimisticJobs
-    ) { remoteState, optimistic ->
+    ) { remoteState, extraPages, optimistic ->
         when (remoteState) {
             is UiState.Success -> {
-                val remoteIds = remoteState.data.mapTo(HashSet(remoteState.data.size)) { it.id }
-                val pendingOptimistic = optimistic.filterNot { remoteIds.contains(it.id) }
-                UiState.Success(pendingOptimistic + remoteState.data)
+                val mergedMap = LinkedHashMap<String, JobPosting>()
+                optimistic.forEach { mergedMap[it.id] = it }
+                remoteState.data.jobs.forEach { if (!mergedMap.containsKey(it.id)) mergedMap[it.id] = it }
+                extraPages.forEach { if (!mergedMap.containsKey(it.id)) mergedMap[it.id] = it }
+                UiState.Success(mergedMap.values.toList())
             }
             is UiState.Loading -> if (optimistic.isNotEmpty()) UiState.Success(optimistic) else UiState.Loading
             is UiState.Error -> if (optimistic.isNotEmpty()) UiState.Success(optimistic) else remoteState
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), UiState.Loading)
+
+    fun loadNextJobsPage() {
+        val cursor = _pagedLastSnapshot ?: _pageOneLastSnapshot ?: return
+        if (_isLoadingMoreJobs.value || !_hasMoreJobs.value) return
+        viewModelScope.launch {
+            _isLoadingMoreJobs.value = true
+            repository.fetchMoreOpenJobs(currentUserId, cursor, pageSize = 15)
+                .onSuccess { nextPage ->
+                    _pagedLastSnapshot = nextPage.lastSnapshot ?: cursor
+                    _hasMoreJobs.value = nextPage.hasMore
+                    if (nextPage.jobs.isNotEmpty()) {
+                        val existingIds = _extraPagedJobs.value.mapTo(HashSet()) { it.id }
+                        val novel = nextPage.jobs.filterNot { existingIds.contains(it.id) }
+                        if (novel.isNotEmpty()) {
+                            _extraPagedJobs.value = _extraPagedJobs.value + novel
+                        }
+                    }
+                }
+            _isLoadingMoreJobs.value = false
+        }
+    }
+
+    suspend fun loadLazyJobAudioBase64(context: Context, job: JobPosting): Result<String> {
+        return repository.fetchJobAudioBase64(context, job)
+    }
 
     val employerJobsState: StateFlow<UiState<List<JobPosting>>> = combine(
         repository.observeEmployerJobs(currentUserId)
@@ -306,6 +355,28 @@ class ShiftBuddyViewModel(
         .distinctUntilChanged()
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), emptySet())
+
+    val followedShopIds: StateFlow<Set<String>> = repository.observeFollowedShopIds(currentUserId)
+        .catch { unwrapFirestoreMessage(it, "Followed shops stream warning") }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), emptySet())
+
+    val savedJobIds: StateFlow<Set<String>> = repository.observeSavedJobIds(currentUserId)
+        .catch { unwrapFirestoreMessage(it, "Saved jobs stream warning") }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), emptySet())
+
+    private val _selectedReviewEmployerId = MutableStateFlow("")
+
+    val shopReviewsState: StateFlow<UiState<List<ShopReview>>> = _selectedReviewEmployerId
+        .flatMapLatest { employerId ->
+            if (employerId.isBlank()) {
+                flowOf<UiState<List<ShopReview>>>(UiState.Success(emptyList()))
+            } else {
+                repository.observeShopReviews(employerId)
+                    .map<List<ShopReview>, UiState<List<ShopReview>>> { UiState.Success(it) }
+                    .catch { emit(UiState.Error(unwrapFirestoreMessage(it, "Unable to load reviews"))) }
+            }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), UiState.Loading)
 
     val hasActiveFilters: StateFlow<Boolean> = combine(
         _selectedFilter,
@@ -614,6 +685,70 @@ class ShiftBuddyViewModel(
         }
     }
 
+    fun selectShopForReviews(employerId: String) {
+        _selectedReviewEmployerId.value = employerId
+    }
+
+    fun toggleFollowShop(employerId: String, businessName: String) {
+        val currentlyFollowing = followedShopIds.value.contains(employerId)
+        viewModelScope.launch {
+            repository.toggleFollowShop(employerId, businessName, currentlyFollowing)
+                .onSuccess { nowFollowing ->
+                    _actionMessage.value = if (nowFollowing) {
+                        "Following $businessName for new openings!"
+                    } else {
+                        "Unfollowed $businessName"
+                    }
+                }
+                .onFailure {
+                    _actionMessage.value = it.localizedMessage ?: "Could not update shop follow"
+                }
+        }
+    }
+
+    fun toggleSaveJob(jobId: String) {
+        val currentlySaved = savedJobIds.value.contains(jobId)
+        viewModelScope.launch {
+            repository.toggleSaveJob(jobId, currentlySaved)
+                .onSuccess { nowSaved ->
+                    _actionMessage.value = if (nowSaved) "Job saved to bookmarks" else "Removed from saved jobs"
+                }
+                .onFailure {
+                    _actionMessage.value = it.localizedMessage ?: "Could not update saved job"
+                }
+        }
+    }
+
+    fun submitShopReview(
+        employerId: String,
+        businessName: String,
+        rating: Int,
+        comment: String,
+        roleWorked: String,
+        onSubmitted: () -> Unit = {}
+    ) {
+        val workerName = (userState.value as? UiState.Success)?.data?.name
+            ?.takeIf { it.isNotBlank() } ?: "TurantStaff Worker"
+        viewModelScope.launch {
+            _isBusy.value = true
+            val result = repository.submitShopReview(
+                employerId = employerId,
+                businessName = businessName,
+                workerName = workerName,
+                rating = rating,
+                comment = comment,
+                roleWorked = roleWorked
+            )
+            _isBusy.value = false
+            result.onSuccess {
+                _actionMessage.value = "Review posted for $businessName!"
+                onSubmitted()
+            }.onFailure {
+                _actionMessage.value = it.localizedMessage ?: "Could not post review"
+            }
+        }
+    }
+
     fun postJob(
         employerPhone: String,
         businessName: String,
@@ -627,6 +762,18 @@ class ShiftBuddyViewModel(
         date: String,
         shiftTiming: String,
         landmark: String,
+        localityOverride: String? = null,
+        payoutCycle: String = "Monthly",
+        salarySlab: String = "",
+        salaryNotes: String = "",
+        weeklyOff: String = "Sunday Off",
+        experienceRequired: String = "Fresher OK",
+        skillsRequired: List<String> = emptyList(),
+        jobHighlights: String = "",
+        aboutShop: String = "",
+        voiceNoteBase64: String = "",
+        voiceNoteTranscript: String = "",
+        voiceNoteDurationSec: Int = 0,
         switchToEmployeeFeed: Boolean = true,
         onPosted: () -> Unit
     ) {
@@ -644,17 +791,33 @@ class ShiftBuddyViewModel(
         val safePay = payAmount.coerceIn(100, 200000)
         val safePhone = employerPhone.ifBlank { "+919839001122" }.take(20)
         val safeDate = date.ifBlank { "Tomorrow" }.take(40)
-        val safeTiming = shiftTiming.ifBlank { "9 AM - 6 PM" }.take(60)
+        val safeTiming = shiftTiming.ifBlank { "9 AM – 7 PM" }.take(60)
         val safeMonths = if (hireType == "fixed_month") (durationMonths ?: 1).coerceIn(1, 24) else null
+        val safePayout = if (payoutCycle in listOf("Monthly", "Weekly", "Daily")) payoutCycle else "Monthly"
+        val safeSlab = salarySlab.trim().take(60)
+        val safeSalaryNotes = salaryNotes.trim().take(240)
+        val safeWeeklyOff = weeklyOff.trim().ifBlank { "Sunday Off" }.take(60)
+        val safeExp = experienceRequired.trim().ifBlank { "Fresher OK" }.take(40)
+        val safeSkills = skillsRequired.map { it.trim().take(40) }.filter { it.isNotBlank() }.take(12)
+        val safeHighlights = jobHighlights.trim().take(800)
+        val safeAboutShop = aboutShop.trim().take(800)
+        val safeVoiceB64 = if (voiceNoteBase64.length <= 220_000) voiceNoteBase64 else ""
+        val safeTranscript = voiceNoteTranscript.trim().take(1500)
+        val safeVoiceDur = voiceNoteDurationSec.coerceIn(0, 120)
 
         val currentUser = (userState.value as? UiState.Success)?.data
         val empProfile = employerProfileState.value
-        val resolvedLocality = (currentUser?.locality?.takeIf { it.isNotBlank() }
+        val resolvedLocality = (localityOverride?.takeIf { it.isNotBlank() }
+            ?: currentUser?.locality?.takeIf { it.isNotBlank() }
             ?: empProfile?.locality?.takeIf { it.isNotBlank() }
             ?: LocationHelper.normalizeLocality(safeLandmark)).take(80)
         val (lat, lng) = LocationHelper.resolveCoordinates(
-            latitude = currentUser?.latitude ?: empProfile?.latitude,
-            longitude = currentUser?.longitude ?: empProfile?.longitude,
+            latitude = if (localityOverride.isNullOrBlank() || localityOverride.equals(currentUser?.locality, ignoreCase = true)) {
+                currentUser?.latitude ?: empProfile?.latitude
+            } else null,
+            longitude = if (localityOverride.isNullOrBlank() || localityOverride.equals(currentUser?.locality, ignoreCase = true)) {
+                currentUser?.longitude ?: empProfile?.longitude
+            } else null,
             fallbackAreaOrLandmark = resolvedLocality
         )
 
@@ -680,7 +843,20 @@ class ShiftBuddyViewModel(
             locality = resolvedLocality,
             spotsLeft = 1,
             status = "active",
-            createdAtMillis = nowMillis
+            createdAtMillis = nowMillis,
+            payoutCycle = safePayout,
+            salarySlab = safeSlab,
+            salaryNotes = safeSalaryNotes,
+            weeklyOff = safeWeeklyOff,
+            experienceRequired = safeExp,
+            skillsRequired = safeSkills,
+            jobHighlights = safeHighlights,
+            aboutShop = safeAboutShop,
+            voiceNoteBase64 = safeVoiceB64,
+            voiceNoteTranscript = safeTranscript,
+            voiceNoteDurationSec = safeVoiceDur,
+            hasVoiceAudio = safeVoiceB64.isNotBlank(),
+            shopRating = 4.8
         )
 
         viewModelScope.launch {
@@ -718,7 +894,18 @@ class ShiftBuddyViewModel(
                 longitude = lng,
                 locality = resolvedLocality,
                 preAllocatedJobId = newJobId,
-                createdAtMillis = nowMillis
+                createdAtMillis = nowMillis,
+                payoutCycle = safePayout,
+                salarySlab = safeSlab,
+                salaryNotes = safeSalaryNotes,
+                weeklyOff = safeWeeklyOff,
+                experienceRequired = safeExp,
+                skillsRequired = safeSkills,
+                jobHighlights = safeHighlights,
+                aboutShop = safeAboutShop,
+                voiceNoteBase64 = safeVoiceB64,
+                voiceNoteTranscript = safeTranscript,
+                voiceNoteDurationSec = safeVoiceDur
             )
             result.onFailure { err ->
                 _optimisticJobs.value = _optimisticJobs.value.filterNot { it.id == newJobId }

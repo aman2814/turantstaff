@@ -37,6 +37,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -101,7 +102,10 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.heightIn
 import com.example.R
+import com.example.localization.LocalStrings
 import com.example.model.WorkerFeedFilter
 import com.example.ui.theme.OffWhiteBackground
 import com.example.ui.theme.PureWhiteCard
@@ -128,25 +132,69 @@ fun formatInr(amount: Int): String {
     return "₹${formatter.format(amount)}"
 }
 
-fun openWhatsAppChat(context: Context, rawPhone: String, message: String) {
-    val digits = rawPhone.filter { it.isDigit() }.let {
-        if (it.length == 10) "91$it" else if (it.startsWith("91")) it else "91$it"
-    }
-    val uri = Uri.parse("https://wa.me/$digits?text=${Uri.encode(message)}")
-    try {
-        context.startActivity(Intent(Intent.ACTION_VIEW, uri))
-    } catch (_: Exception) {
-        Toast.makeText(context, "WhatsApp or browser not found on device", Toast.LENGTH_SHORT).show()
+fun hasValidContactNumber(rawPhone: String): Boolean {
+    return rawPhone.filter { it.isDigit() }.length >= 10
+}
+
+fun formatWhatsAppDigits(rawPhone: String): String {
+    val digits = rawPhone.filter { it.isDigit() }
+    if (digits.length < 10) return ""
+    return "91${digits.takeLast(10)}"
+}
+
+fun formatDialNumber(rawPhone: String): String {
+    val trimmed = rawPhone.trim()
+    val digits = trimmed.filter { it.isDigit() }
+    if (digits.length < 10) return ""
+    return if (trimmed.startsWith("+") && digits.length > 10) {
+        "+$digits"
+    } else {
+        "+91${digits.takeLast(10)}"
     }
 }
 
-fun openPhoneDialer(context: Context, rawPhone: String) {
-    val clean = rawPhone.trim().ifBlank { "+919839001122" }
-    val uri = Uri.parse("tel:$clean")
+fun openWhatsAppChat(
+    context: Context,
+    rawPhone: String,
+    message: String,
+    unavailableMessage: String = "WhatsApp is not installed on this phone. Please use Call or Apply Free."
+) {
+    val waDigits = formatWhatsAppDigits(rawPhone)
+    if (waDigits.isBlank()) {
+        Toast.makeText(context, unavailableMessage, Toast.LENGTH_SHORT).show()
+        return
+    }
+    val uri = Uri.parse("https://wa.me/$waDigits?text=${Uri.encode(message)}")
+    val whatsappPackages = listOf("com.whatsapp", "com.whatsapp.w4b")
+    for (pkg in whatsappPackages) {
+        val intent = Intent(Intent.ACTION_VIEW, uri).apply {
+            setPackage(pkg)
+        }
+        try {
+            context.startActivity(intent)
+            return
+        } catch (_: Exception) {
+            // Try next WhatsApp package before showing friendly fallback
+        }
+    }
+    Toast.makeText(context, unavailableMessage, Toast.LENGTH_LONG).show()
+}
+
+fun openPhoneDialer(
+    context: Context,
+    rawPhone: String,
+    unavailableMessage: String = "Unable to open phone dialer on this device."
+) {
+    val dialNumber = formatDialNumber(rawPhone)
+    if (dialNumber.isBlank()) {
+        Toast.makeText(context, unavailableMessage, Toast.LENGTH_SHORT).show()
+        return
+    }
+    val uri = Uri.parse("tel:$dialNumber")
     try {
         context.startActivity(Intent(Intent.ACTION_DIAL, uri))
     } catch (_: Exception) {
-        Toast.makeText(context, "Unable to open phone dialer", Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, unavailableMessage, Toast.LENGTH_SHORT).show()
     }
 }
 
@@ -155,41 +203,56 @@ fun TurantStaffWordmark(
     fontSize: TextUnit = 26.sp,
     modifier: Modifier = Modifier
 ) {
-    Text(
-        text = buildAnnotatedString {
-            withStyle(
-                SpanStyle(
-                    color = TurantInkBlack,
-                    fontWeight = FontWeight.Black,
-                    fontStyle = FontStyle.Italic,
-                    letterSpacing = (-0.5).sp
-                )
-            ) {
-                append("Turant")
-            }
-            withStyle(
-                SpanStyle(
-                    color = TurantStaffRed,
-                    fontWeight = FontWeight.Black,
-                    fontStyle = FontStyle.Italic,
-                    letterSpacing = (-0.3).sp
-                )
-            ) {
-                append(" Staff")
-            }
-        },
-        fontSize = fontSize,
-        lineHeight = fontSize * 1.15f,
-        maxLines = 1,
+    val logoHeight = (fontSize.value * 1.15f).dp
+    val logoMaxWidth = logoHeight * 6.38f
+    Image(
+        painter = androidx.compose.ui.res.painterResource(id = R.drawable.turantstaff_logo),
+        contentDescription = "TurantStaff",
+        contentScale = ContentScale.Fit,
         modifier = modifier
+            .padding(horizontal = 4.dp)
+            .height(logoHeight)
+            .widthIn(max = logoMaxWidth)
     )
+}
+
+@Composable
+fun LanguagePillButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val strings = LocalStrings.current
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(10.dp),
+        color = ShiftBlueTint,
+        border = BorderStroke(1.dp, ShiftRoyalBlue.copy(alpha = 0.35f)),
+        modifier = modifier
+            .defaultMinSize(minWidth = 48.dp, minHeight = 36.dp)
+            .testTag("header_language_button")
+    ) {
+        Box(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = strings.languageBadgeLabel,
+                fontSize = 13.sp,
+                lineHeight = 16.sp,
+                fontWeight = FontWeight.Bold,
+                color = ShiftRoyalBlue,
+                maxLines = 1
+            )
+        }
+    }
 }
 
 @Composable
 fun TurantStaffTopHeader(
     areaLabel: String? = null,
     subtitleLabel: String? = null,
-    centeredWordmark: Boolean = false
+    centeredWordmark: Boolean = false,
+    onOpenLanguageSwitcher: (() -> Unit)? = null
 ) {
     Surface(
         color = PureWhiteCard,
@@ -199,52 +262,73 @@ fun TurantStaffTopHeader(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(54.dp)
+                    .heightIn(min = 54.dp)
                     .padding(horizontal = 16.dp),
                 contentAlignment = Alignment.CenterStart
             ) {
                 if (centeredWordmark) {
                     TurantStaffWordmark(
-                        fontSize = 25.sp,
-                        modifier = Modifier.align(Alignment.Center)
+                        fontSize = 23.sp,
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .padding(horizontal = 56.dp)
                     )
+                    if (onOpenLanguageSwitcher != null) {
+                        LanguagePillButton(
+                            onClick = onOpenLanguageSwitcher,
+                            modifier = Modifier.align(Alignment.CenterEnd)
+                        )
+                    }
                 } else {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        TurantStaffWordmark(fontSize = 25.sp)
-                        if (!areaLabel.isNullOrBlank()) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(3.dp),
-                                modifier = Modifier.padding(start = 8.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.LocationOn,
-                                    contentDescription = "Location",
-                                    tint = TurantInkBlack,
-                                    modifier = Modifier.size(15.dp)
-                                )
+                        TurantStaffWordmark(
+                            fontSize = 22.sp,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.padding(start = 8.dp)
+                        ) {
+                            if (!areaLabel.isNullOrBlank()) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.LocationOn,
+                                        contentDescription = "Location",
+                                        tint = TurantInkBlack,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                    Text(
+                                        text = areaLabel,
+                                        fontSize = 11.5.sp,
+                                        lineHeight = 14.sp,
+                                        color = SlateTextSecondary,
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            } else if (!subtitleLabel.isNullOrBlank()) {
                                 Text(
-                                    text = areaLabel,
-                                    fontSize = 11.5.sp,
-                                    lineHeight = 14.sp,
+                                    text = subtitleLabel,
+                                    fontSize = 12.sp,
+                                    lineHeight = 16.sp,
+                                    fontWeight = FontWeight.SemiBold,
                                     color = SlateTextSecondary,
-                                    fontWeight = FontWeight.Medium,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
-                        } else if (!subtitleLabel.isNullOrBlank()) {
-                            Text(
-                                text = subtitleLabel,
-                                fontSize = 12.5.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = SlateTextSecondary,
-                                maxLines = 1
-                            )
+                            if (onOpenLanguageSwitcher != null) {
+                                LanguagePillButton(onClick = onOpenLanguageSwitcher)
+                            }
                         }
                     }
                 }
@@ -749,6 +833,7 @@ fun FilterWorkBottomSheet(
     onReset: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val strings = LocalStrings.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var tempWorkType by remember(currentWorkType) { mutableStateOf(currentWorkType) }
     var tempSkills by remember(currentSkills) { mutableStateOf(currentSkills) }
@@ -774,14 +859,14 @@ fun FilterWorkBottomSheet(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Filter Work",
+                    text = strings.filterWorkTitle,
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold,
                     color = SlateTextPrimary
                 )
                 IconButton(
                     onClick = onDismiss,
-                    modifier = Modifier.size(40.dp)
+                    modifier = Modifier.size(48.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Default.Close,
@@ -793,7 +878,7 @@ fun FilterWorkBottomSheet(
 
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = "Work Type",
+                    text = strings.workTypeLabel,
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
                     color = SlateTextPrimary
@@ -807,7 +892,13 @@ fun FilterWorkBottomSheet(
                         FilterChip(
                             selected = selected,
                             onClick = { tempWorkType = filter },
-                            label = { Text(filter.label) },
+                            label = {
+                                Text(
+                                    text = strings.workTypeFilterLabel(filter),
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = ShiftRoyalBlue,
                                 selectedLabelColor = Color.White,
@@ -827,7 +918,7 @@ fun FilterWorkBottomSheet(
 
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = "Role / Skill",
+                    text = strings.roleSkillLabel,
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
                     color = SlateTextPrimary
@@ -883,9 +974,11 @@ fun FilterWorkBottomSheet(
                         .testTag("reset_filters_button")
                 ) {
                     Text(
-                        text = "Reset",
+                        text = strings.resetButton,
                         style = MaterialTheme.typography.labelLarge,
-                        color = SlateTextPrimary
+                        color = SlateTextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
 
@@ -905,9 +998,11 @@ fun FilterWorkBottomSheet(
                         .testTag("apply_filters_button")
                 ) {
                     Text(
-                        text = "Apply Filters",
+                        text = strings.applyFiltersButton,
                         style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -922,6 +1017,7 @@ fun SortWorkBottomSheet(
     onSelectSort: (com.example.model.WorkerSortOption) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val strings = LocalStrings.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     ModalBottomSheet(
@@ -944,7 +1040,7 @@ fun SortWorkBottomSheet(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Sort Work By",
+                    text = strings.sortWorkByTitle,
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold,
                     color = SlateTextPrimary
@@ -972,7 +1068,7 @@ fun SortWorkBottomSheet(
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(50.dp)
+                        .defaultMinSize(minHeight = 50.dp)
                         .clip(RoundedCornerShape(12.dp))
                         .clickable {
                             onSelectSort(option)
@@ -982,13 +1078,13 @@ fun SortWorkBottomSheet(
                 ) {
                     Row(
                         modifier = Modifier
-                            .fillMaxSize()
-                            .padding(horizontal = 14.dp),
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text(
-                            text = option.label,
+                            text = strings.sortOptionLabel(option),
                             style = MaterialTheme.typography.bodyLarge,
                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                             color = if (selected) ShiftRoyalBlue else SlateTextPrimary
@@ -1019,12 +1115,13 @@ fun ShopPhotoImage(
     val isBlankPhoto = base64.isBlank()
     val resolvedKey = remember(cacheKey, isBlankPhoto, base64.length, base64.hashCode()) {
         when {
-            isBlankPhoto -> "drawable_${R.drawable.img_shop_kirana}_720"
+            isBlankPhoto -> "drawable_${R.drawable.img_shop_kirana}_960"
             cacheKey.isNotBlank() -> cacheKey
             else -> "b64_${base64.length}_${base64.hashCode()}"
         }
     }
     val cachedBitmap = remember(resolvedKey) {
+        ImageCompressor.initDiskCache(context)
         ImageCompressor.getCachedImageBitmap(resolvedKey)
     }
     val imageBitmap by produceState(initialValue = cachedBitmap, key1 = resolvedKey) {
@@ -1034,17 +1131,18 @@ fun ShopPhotoImage(
                     ImageCompressor.decodeBase64ToSampledImageBitmapCached(
                         cacheKey = resolvedKey,
                         base64 = base64,
-                        maxWidthPx = 720
+                        maxWidthPx = ImageCompressor.HERO_BANNER_MAX_WIDTH_PX,
+                        context = context
                     ) ?: ImageCompressor.decodeDrawableToSampledImageBitmapCached(
                         context = context,
                         resId = R.drawable.img_shop_kirana,
-                        maxWidthPx = 720
+                        maxWidthPx = ImageCompressor.HERO_BANNER_MAX_WIDTH_PX
                     )
                 } else {
                     ImageCompressor.decodeDrawableToSampledImageBitmapCached(
                         context = context,
                         resId = R.drawable.img_shop_kirana,
-                        maxWidthPx = 720
+                        maxWidthPx = ImageCompressor.HERO_BANNER_MAX_WIDTH_PX
                     )
                 }
             }
@@ -1068,6 +1166,7 @@ fun ShopPhotoImage(
 
 @Composable
 fun ShopVerifiedBadge(modifier: Modifier = Modifier) {
+    val strings = LocalStrings.current
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(6.dp),
@@ -1080,17 +1179,18 @@ fun ShopVerifiedBadge(modifier: Modifier = Modifier) {
         ) {
             Icon(
                 imageVector = Icons.Default.CheckCircle,
-                contentDescription = "Shop photo verified",
+                contentDescription = strings.shopPhotoVerifiedLabel,
                 tint = ShiftEmeraldGreen,
                 modifier = Modifier.size(12.dp)
             )
             Text(
-                text = "Shop Photo Verified ✓",
+                text = strings.shopPhotoVerifiedLabel,
                 fontSize = 10.5.sp,
-                lineHeight = 13.sp,
+                lineHeight = 14.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = ShiftEmeraldGreen,
-                maxLines = 1
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
@@ -1098,6 +1198,7 @@ fun ShopVerifiedBadge(modifier: Modifier = Modifier) {
 
 @Composable
 fun IdVerifiedBadge(modifier: Modifier = Modifier) {
+    val strings = LocalStrings.current
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(6.dp),
@@ -1110,12 +1211,12 @@ fun IdVerifiedBadge(modifier: Modifier = Modifier) {
         ) {
             Icon(
                 imageVector = Icons.Default.VerifiedUser,
-                contentDescription = "ID verified",
+                contentDescription = strings.idVerifiedLabel,
                 tint = ShiftEmeraldGreen,
                 modifier = Modifier.size(14.dp)
             )
             Text(
-                text = "ID Verified",
+                text = strings.idVerifiedLabel,
                 style = MaterialTheme.typography.labelSmall,
                 color = ShiftEmeraldGreen
             )
@@ -1130,11 +1231,12 @@ fun RupeePayPill(
     hireType: String,
     modifier: Modifier = Modifier
 ) {
-    val unitText = if (payUnit == "per_day") "/ day" else "/ month"
+    val strings = LocalStrings.current
+    val unitText = if (payUnit == "per_day") strings.perDayLabel else strings.perMonthLabel
     val extraTag = when (hireType) {
-        "one_day" -> " • Same-Day UPI"
-        "fixed_month" -> " • Fixed Contract"
-        else -> " • Full-Time"
+        "one_day" -> strings.sameDayUpiTag
+        "fixed_month" -> strings.fixedContractTag
+        else -> strings.fullTimeTag
     }
     Surface(
         modifier = modifier,
@@ -1146,6 +1248,8 @@ fun RupeePayPill(
             style = MaterialTheme.typography.titleSmall,
             color = ShiftEmeraldGreen,
             fontWeight = FontWeight.Bold,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
         )
     }
@@ -1156,59 +1260,99 @@ fun DirectConnectRow(
     phone: String,
     whatsappMessage: String,
     context: Context,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    callLabel: String? = null,
+    whatsappLabel: String? = null,
+    noContactPrompt: String? = null,
+    callTestTag: String = "call_now_button",
+    whatsappTestTag: String = "whatsapp_button"
 ) {
+    val strings = LocalStrings.current
+    if (!hasValidContactNumber(phone)) {
+        Surface(
+            modifier = modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(10.dp),
+            color = OffWhiteBackground,
+            border = BorderStroke(1.dp, SlateBorder)
+        ) {
+            Text(
+                text = noContactPrompt ?: strings.noContactPromptInCard,
+                style = MaterialTheme.typography.bodySmall,
+                color = SlateTextSecondary,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+            )
+        }
+        return
+    }
+
+    val resolvedCallLabel = callLabel ?: strings.callNowLabel
+    val resolvedWhatsappLabel = whatsappLabel ?: strings.whatsappLabel
+
     Row(
         modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
+        OutlinedButton(
+            onClick = { openPhoneDialer(context, phone, strings.dialerUnavailableFallback) },
+            border = BorderStroke(1.2.dp, ShiftRoyalBlue),
+            colors = ButtonDefaults.outlinedButtonColors(
+                containerColor = ShiftBlueTint,
+                contentColor = ShiftRoyalBlue
+            ),
+            shape = RoundedCornerShape(12.dp),
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+            modifier = Modifier
+                .weight(1f)
+                .defaultMinSize(minHeight = 48.dp)
+                .testTag(callTestTag)
+        ) {
+            Icon(
+                imageVector = Icons.Default.Call,
+                contentDescription = resolvedCallLabel,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                text = resolvedCallLabel,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
         Button(
-            onClick = { openWhatsAppChat(context, phone, whatsappMessage) },
+            onClick = {
+                openWhatsAppChat(
+                    context = context,
+                    rawPhone = phone,
+                    message = whatsappMessage,
+                    unavailableMessage = strings.whatsappNotInstalledFallback
+                )
+            },
             colors = ButtonDefaults.buttonColors(
                 containerColor = ShiftEmeraldGreen,
                 contentColor = Color.White
             ),
             shape = RoundedCornerShape(12.dp),
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
             modifier = Modifier
                 .weight(1f)
-                .height(48.dp)
-                .testTag("whatsapp_button")
+                .defaultMinSize(minHeight = 48.dp)
+                .testTag(whatsappTestTag)
         ) {
             Icon(
                 imageVector = Icons.AutoMirrored.Filled.Chat,
-                contentDescription = "WhatsApp",
+                contentDescription = resolvedWhatsappLabel,
                 modifier = Modifier.size(18.dp)
             )
             Spacer(modifier = Modifier.width(6.dp))
             Text(
-                text = "WhatsApp",
-                style = MaterialTheme.typography.labelLarge
-            )
-        }
-
-        Button(
-            onClick = { openPhoneDialer(context, phone) },
-            colors = ButtonDefaults.buttonColors(
-                containerColor = ShiftRoyalBlue,
-                contentColor = Color.White
-            ),
-            shape = RoundedCornerShape(12.dp),
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
-            modifier = Modifier
-                .weight(1f)
-                .height(48.dp)
-                .testTag("call_now_button")
-        ) {
-            Icon(
-                imageVector = Icons.Default.Call,
-                contentDescription = "Call Now",
-                modifier = Modifier.size(18.dp)
-            )
-            Spacer(modifier = Modifier.width(6.dp))
-            Text(
-                text = "Call Now",
-                style = MaterialTheme.typography.labelLarge
+                text = resolvedWhatsappLabel,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
@@ -1292,6 +1436,7 @@ fun LocationPromptDialog(
     onSelectManualArea: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val strings = LocalStrings.current
     var showManualPicker by remember(initialManualMode) { mutableStateOf(initialManualMode) }
     var selectedArea by remember(currentLocality) {
         mutableStateOf(
@@ -1352,7 +1497,7 @@ fun LocationPromptDialog(
 
                 if (!showManualPicker) {
                     Text(
-                        text = "Find Nearest Work & Staff",
+                        text = strings.findNearestWorkTitle,
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
                         color = SlateTextPrimary,
@@ -1360,7 +1505,7 @@ fun LocationPromptDialog(
                         modifier = Modifier.fillMaxWidth()
                     )
                     Text(
-                        text = "Allow location to see nearest jobs & staff around you",
+                        text = strings.allowLocationBody,
                         style = MaterialTheme.typography.bodyMedium,
                         color = SlateTextSecondary,
                         textAlign = TextAlign.Center,
@@ -1379,7 +1524,7 @@ fun LocationPromptDialog(
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(50.dp)
+                            .defaultMinSize(minHeight = 50.dp)
                             .testTag("allow_location_button")
                     ) {
                         if (isResolvingLocation) {
@@ -1389,7 +1534,7 @@ fun LocationPromptDialog(
                                 strokeWidth = 2.dp
                             )
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Detecting GPS Location...")
+                            Text(strings.detectingGps, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         } else {
                             Icon(
                                 imageVector = Icons.Default.MyLocation,
@@ -1398,9 +1543,11 @@ fun LocationPromptDialog(
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "Allow Location",
+                                text = strings.allowLocationButton,
                                 style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.Bold
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -1412,18 +1559,20 @@ fun LocationPromptDialog(
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(48.dp)
+                            .defaultMinSize(minHeight = 48.dp)
                             .testTag("select_area_manually_button")
                     ) {
                         Text(
-                            text = "Select Area Manually",
+                            text = strings.selectAreaManually,
                             style = MaterialTheme.typography.labelLarge,
-                            color = SlateTextPrimary
+                            color = SlateTextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 } else {
                     Text(
-                        text = "Select Your Mirzapur Area",
+                        text = strings.selectMirzapurAreaTitle,
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
                         color = SlateTextPrimary,
@@ -1431,7 +1580,7 @@ fun LocationPromptDialog(
                         modifier = Modifier.fillMaxWidth()
                     )
                     Text(
-                        text = "Pick your locality so we can sort nearby shops & staff from nearest to farthest.",
+                        text = strings.selectMirzapurAreaSubtitle,
                         style = MaterialTheme.typography.bodySmall,
                         color = SlateTextSecondary,
                         textAlign = TextAlign.Center,
@@ -1493,11 +1642,11 @@ fun LocationPromptDialog(
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(48.dp)
+                            .defaultMinSize(minHeight = 48.dp)
                             .testTag("confirm_manual_area_button")
                     ) {
                         Text(
-                            text = "Confirm Area",
+                            text = strings.confirmArea,
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.Bold
                         )
@@ -1507,7 +1656,7 @@ fun LocationPromptDialog(
                         onClick = onAllowLocation,
                         enabled = !isResolvingLocation,
                         modifier = Modifier
-                            .height(48.dp)
+                            .defaultMinSize(minHeight = 48.dp)
                             .testTag("use_gps_instead_button")
                     ) {
                         Icon(
@@ -1518,7 +1667,7 @@ fun LocationPromptDialog(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = if (isResolvingLocation) "Detecting GPS..." else "Use GPS Location Instead",
+                            text = if (isResolvingLocation) strings.detectingGps else strings.useGpsInstead,
                             color = ShiftRoyalBlue,
                             fontWeight = FontWeight.SemiBold
                         )

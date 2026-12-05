@@ -81,9 +81,15 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.localization.LocalAppLanguage
+import com.example.localization.LocalStrings
+import com.example.localization.TurantChoices
 import com.example.model.CuratedJobsFeed
 import com.example.model.JobApplication
 import com.example.model.JobPosting
@@ -138,6 +144,8 @@ fun NearbyWorkScreen(
     activeFilterCount: Int,
     hasActiveFilters: Boolean,
     isBusy: Boolean,
+    hasMoreJobs: Boolean = false,
+    isLoadingMoreJobs: Boolean = false,
     scrollToTopTrigger: Int = 0,
     onSearchQueryChange: (String) -> Unit,
     onToggleWorkTypeFilter: (WorkerFeedFilter) -> Unit,
@@ -146,14 +154,33 @@ fun NearbyWorkScreen(
     onOpenFilterSheet: () -> Unit,
     onOpenSortSheet: () -> Unit,
     onResetFilters: () -> Unit,
+    onLoadMoreJobs: () -> Unit = {},
+    onOpenJobDetail: (JobPosting) -> Unit = {},
     onApplyJob: (JobPosting) -> Unit
 ) {
+    val strings = LocalStrings.current
     val area = userArea.ifBlank { "Wellesley Ganj" }
     val listState = rememberLazyListState()
 
     LaunchedEffect(scrollToTopTrigger) {
         if (scrollToTopTrigger > 0) {
             listState.animateScrollToItem(0)
+        }
+    }
+
+    val shouldLoadMore by remember(hasMoreJobs, isLoadingMoreJobs) {
+        derivedStateOf {
+            if (!hasMoreJobs || isLoadingMoreJobs) return@derivedStateOf false
+            val layoutInfo = listState.layoutInfo
+            val totalItems = layoutInfo.totalItemsCount
+            val lastVisible = layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+            totalItems > 4 && lastVisible >= totalItems - 3
+        }
+    }
+
+    LaunchedEffect(shouldLoadMore) {
+        if (shouldLoadMore) {
+            onLoadMoreJobs()
         }
     }
 
@@ -241,13 +268,13 @@ fun NearbyWorkScreen(
                             item(key = "empty_state", contentType = "empty_state") {
                                 Box(modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
                                     EmptyStateCard(
-                                        title = "No matching shifts nearby",
+                                        title = strings.noMatchingShiftsTitle,
                                         subtitle = if (hasActiveFilters) {
-                                            "No shops matched your current search or filter. Reset to see all nearby openings."
+                                            strings.noMatchingShiftsFilterSubtitle
                                         } else {
-                                            "Check back soon for new verified shop openings in $area."
+                                            "${strings.noMatchingShiftsAreaSubtitle} ($area)"
                                         },
-                                        actionLabel = if (hasActiveFilters) "Reset Filters" else null,
+                                        actionLabel = if (hasActiveFilters) strings.resetButton else null,
                                         onAction = if (hasActiveFilters) onResetFilters else null
                                     )
                                 }
@@ -260,13 +287,41 @@ fun NearbyWorkScreen(
                             ) { job ->
                                 val isApplied = appliedJobIds.contains(job.id)
                                 val onApplyClick = remember(job.id) { { onApplyJob(job) } }
+                                val onCardTap = remember(job.id) { { onOpenJobDetail(job) } }
                                 Box(modifier = Modifier.padding(horizontal = 14.dp)) {
                                     WorkerJobCard(
                                         job = job,
                                         isApplied = isApplied,
                                         isBusy = isBusy,
+                                        onCardClick = onCardTap,
                                         onApply = onApplyClick
                                     )
+                                }
+                            }
+
+                            if (isLoadingMoreJobs || hasMoreJobs) {
+                                item(key = "pagination_footer", contentType = "pagination_footer") {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = 12.dp),
+                                        horizontalArrangement = Arrangement.Center,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        if (isLoadingMoreJobs) {
+                                            CircularProgressIndicator(
+                                                modifier = Modifier.size(18.dp),
+                                                strokeWidth = 2.dp,
+                                                color = ShiftRoyalBlue
+                                            )
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                        }
+                                        Text(
+                                            text = strings.loadingMoreJobs,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = SlateTextSecondary
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -334,10 +389,11 @@ private fun MascotSearchHeroSection(
                         modifier = Modifier.size(16.dp)
                     )
                     Column(horizontalAlignment = Alignment.End) {
+                        val strings = LocalStrings.current
                         Text(
-                            text = "Mirzapur,",
+                            text = strings.cityMirzapurPrefix,
                             fontSize = 11.5.sp,
-                            lineHeight = 13.sp,
+                            lineHeight = 14.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = SlateTextPrimary,
                             textAlign = TextAlign.End
@@ -345,7 +401,7 @@ private fun MascotSearchHeroSection(
                         Text(
                             text = area,
                             fontSize = 11.sp,
-                            lineHeight = 13.sp,
+                            lineHeight = 14.sp,
                             fontWeight = FontWeight.Medium,
                             color = ShiftRoyalBlue,
                             textAlign = TextAlign.End,
@@ -366,6 +422,7 @@ private fun MascotSearchHeroSection(
             )
 
             // Lightweight flat-bordered "Search your job" pill (no shadow overdraw)
+            val strings = LocalStrings.current
             Surface(
                 shape = RoundedCornerShape(100.dp),
                 color = PureWhiteCard,
@@ -389,8 +446,9 @@ private fun MascotSearchHeroSection(
                         ) {
                             if (searchQuery.isEmpty()) {
                                 Text(
-                                    text = "Search your job",
-                                    fontSize = 15.5.sp,
+                                    text = strings.searchYourJobHint,
+                                    fontSize = 14.5.sp,
+                                    lineHeight = 19.sp,
                                     fontFamily = FontFamily.Serif,
                                     color = TurantInkBlack,
                                     maxLines = 1,
@@ -524,6 +582,7 @@ private fun CompactFeedFilterRow(
     onOpenFilterSheet: () -> Unit,
     onOpenSortSheet: () -> Unit
 ) {
+    val strings = LocalStrings.current
     LazyRow(
         contentPadding = PaddingValues(horizontal = 14.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -541,12 +600,12 @@ private fun CompactFeedFilterRow(
                 color = if (selected) ShiftBlueTint else PureWhiteCard,
                 border = BorderStroke(1.dp, if (selected) ShiftRoyalBlue else SlateBorder),
                 modifier = Modifier
-                    .height(48.dp)
+                    .defaultMinSize(minHeight = 48.dp)
                     .padding(vertical = 6.dp)
                     .testTag("distance_chip_${distFilter.name.lowercase()}")
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 12.dp),
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
@@ -559,10 +618,13 @@ private fun CompactFeedFilterRow(
                         )
                     }
                     Text(
-                        text = distFilter.label,
+                        text = strings.distanceFilterLabel(distFilter),
                         fontSize = 12.5.sp,
+                        lineHeight = 16.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = if (selected) ShiftRoyalBlue else SlateTextPrimary
+                        color = if (selected) ShiftRoyalBlue else SlateTextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -576,19 +638,21 @@ private fun CompactFeedFilterRow(
                 color = if (selected) TurantInkBlack else OffWhiteBackground,
                 border = BorderStroke(1.dp, if (selected) TurantInkBlack else SlateBorder),
                 modifier = Modifier
-                    .height(48.dp)
+                    .defaultMinSize(minHeight = 48.dp)
                     .padding(vertical = 6.dp)
                     .testTag("chip_all")
             ) {
                 Box(
-                    modifier = Modifier.padding(horizontal = 14.dp),
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "All Work",
+                        text = strings.allWorkLabel,
                         fontSize = 12.5.sp,
+                        lineHeight = 16.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = if (selected) Color.White else SlateTextPrimary
+                        color = if (selected) Color.White else SlateTextPrimary,
+                        maxLines = 1
                     )
                 }
             }
@@ -602,12 +666,12 @@ private fun CompactFeedFilterRow(
                 color = if (selected) ShiftRedTint else PureWhiteCard,
                 border = BorderStroke(1.dp, if (selected) ShiftUrgentRed else SlateBorder),
                 modifier = Modifier
-                    .height(48.dp)
+                    .defaultMinSize(minHeight = 48.dp)
                     .padding(vertical = 6.dp)
                     .testTag("chip_one_day")
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 12.dp),
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
@@ -618,10 +682,12 @@ private fun CompactFeedFilterRow(
                         modifier = Modifier.size(14.dp)
                     )
                     Text(
-                        text = "1-Day Cash",
+                        text = strings.oneDayCashLabel,
                         fontSize = 12.5.sp,
+                        lineHeight = 16.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = if (selected) ShiftUrgentRed else SlateTextPrimary
+                        color = if (selected) ShiftUrgentRed else SlateTextPrimary,
+                        maxLines = 1
                     )
                 }
             }
@@ -636,19 +702,21 @@ private fun CompactFeedFilterRow(
                 color = if (selected) ShiftBlueTint else PureWhiteCard,
                 border = BorderStroke(1.dp, if (selected) ShiftRoyalBlue else SlateBorder),
                 modifier = Modifier
-                    .height(48.dp)
+                    .defaultMinSize(minHeight = 48.dp)
                     .padding(vertical = 6.dp)
                     .testTag("chip_monthly")
             ) {
                 Box(
-                    modifier = Modifier.padding(horizontal = 13.dp),
+                    modifier = Modifier.padding(horizontal = 13.dp, vertical = 8.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "Monthly",
+                        text = strings.monthlyLabel,
                         fontSize = 12.5.sp,
+                        lineHeight = 16.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = if (selected) ShiftRoyalBlue else SlateTextPrimary
+                        color = if (selected) ShiftRoyalBlue else SlateTextPrimary,
+                        maxLines = 1
                     )
                 }
             }
@@ -662,19 +730,21 @@ private fun CompactFeedFilterRow(
                 color = if (selected) ShiftGreenTint else PureWhiteCard,
                 border = BorderStroke(1.dp, if (selected) ShiftEmeraldGreen else SlateBorder),
                 modifier = Modifier
-                    .height(48.dp)
+                    .defaultMinSize(minHeight = 48.dp)
                     .padding(vertical = 6.dp)
                     .testTag("chip_10k_15k")
             ) {
                 Box(
-                    modifier = Modifier.padding(horizontal = 13.dp),
+                    modifier = Modifier.padding(horizontal = 13.dp, vertical = 8.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "₹10k–15k",
+                        text = strings.monthly10k15kLabel,
                         fontSize = 12.5.sp,
+                        lineHeight = 16.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = if (selected) ShiftEmeraldGreen else SlateTextPrimary
+                        color = if (selected) ShiftEmeraldGreen else SlateTextPrimary,
+                        maxLines = 1
                     )
                 }
             }
@@ -688,26 +758,28 @@ private fun CompactFeedFilterRow(
                 color = if (isCustomSort) ShiftBlueTint else PureWhiteCard,
                 border = BorderStroke(1.dp, if (isCustomSort) ShiftRoyalBlue else SlateBorder),
                 modifier = Modifier
-                    .height(48.dp)
+                    .defaultMinSize(minHeight = 48.dp)
                     .padding(vertical = 6.dp)
                     .testTag("chip_sort")
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 12.dp),
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Default.SwapVert,
-                        contentDescription = "Sort",
+                        contentDescription = strings.sortLabel,
                         tint = if (isCustomSort) ShiftRoyalBlue else SlateTextPrimary,
                         modifier = Modifier.size(14.dp)
                     )
                     Text(
-                        text = if (isCustomSort) selectedSort.label else "Sort",
+                        text = if (isCustomSort) strings.sortOptionLabel(selectedSort) else strings.sortLabel,
                         fontSize = 12.5.sp,
+                        lineHeight = 16.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = if (isCustomSort) ShiftRoyalBlue else SlateTextPrimary
+                        color = if (isCustomSort) ShiftRoyalBlue else SlateTextPrimary,
+                        maxLines = 1
                     )
                 }
             }
@@ -720,26 +792,28 @@ private fun CompactFeedFilterRow(
                 color = if (activeFilterCount > 0) ShiftBlueTint else PureWhiteCard,
                 border = BorderStroke(1.dp, if (activeFilterCount > 0) ShiftRoyalBlue else SlateBorder),
                 modifier = Modifier
-                    .height(48.dp)
+                    .defaultMinSize(minHeight = 48.dp)
                     .padding(vertical = 6.dp)
                     .testTag("chip_more_filters")
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 12.dp),
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Default.Tune,
-                        contentDescription = "Filters",
+                        contentDescription = strings.skillsLabel,
                         tint = if (activeFilterCount > 0) ShiftRoyalBlue else SlateTextPrimary,
                         modifier = Modifier.size(14.dp)
                     )
                     Text(
-                        text = if (activeFilterCount > 0) "Filters ($activeFilterCount)" else "Skills",
+                        text = if (activeFilterCount > 0) "${strings.filtersPrefix} ($activeFilterCount)" else strings.skillsLabel,
                         fontSize = 12.5.sp,
+                        lineHeight = 16.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = if (activeFilterCount > 0) ShiftRoyalBlue else SlateTextPrimary
+                        color = if (activeFilterCount > 0) ShiftRoyalBlue else SlateTextPrimary,
+                        maxLines = 1
                     )
                 }
             }
@@ -752,9 +826,18 @@ fun WorkerJobCard(
     job: JobPosting,
     isApplied: Boolean,
     isBusy: Boolean,
+    onCardClick: () -> Unit = {},
     onApply: () -> Unit
 ) {
+    val strings = LocalStrings.current
+    val currentLanguage = LocalAppLanguage.current
+    val context = LocalContext.current
+    val rolesChoices = remember(currentLanguage) { TurantChoices.roles(currentLanguage) }
+    val localizedRoleTitle = remember(job.title, rolesChoices) {
+        TurantChoices.displayForCanonical(rolesChoices, job.title)
+    }
     Card(
+        onClick = onCardClick,
         modifier = Modifier
             .fillMaxWidth()
             .testTag("job_card_${job.id}"),
@@ -764,11 +847,11 @@ fun WorkerJobCard(
         border = JobCardBorder
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
-            // Compulsory Top Shopfront Photo Banner (fixed 156.dp height + ContentScale.Crop)
+            // Prominent Full-Width High-Clarity Shopfront Banner (180.dp height + ContentScale.Crop)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(156.dp)
+                    .height(180.dp)
             ) {
                 val photoCacheKey = remember(job.id, job.shopPhotoBase64.length, job.shopPhotoBase64.hashCode()) {
                     ImageCompressor.jobPhotoCacheKey(job.id, job.shopPhotoBase64)
@@ -782,10 +865,11 @@ fun WorkerJobCard(
                         .clip(JobCardBannerShape)
                 )
 
-                val (badgeLabel, badgeColor) = when (job.hireType) {
-                    "one_day" -> "1-Day Cash" to ShiftUrgentRed
-                    "fixed_month" -> "Specific Month" to ShiftRoyalBlue
-                    else -> "Full-Time" to ShiftEmeraldGreen
+                val badgeLabel = strings.hireTypeBadgeLabel(job.hireType)
+                val badgeColor = when (job.hireType) {
+                    "one_day" -> ShiftUrgentRed
+                    "fixed_month" -> ShiftRoyalBlue
+                    else -> ShiftEmeraldGreen
                 }
                 Surface(
                     shape = JobBadgeShape,
@@ -797,9 +881,10 @@ fun WorkerJobCard(
                     Text(
                         text = badgeLabel,
                         fontSize = 11.sp,
-                        lineHeight = 13.sp,
+                        lineHeight = 14.sp,
                         color = Color.White,
                         fontWeight = FontWeight.Bold,
+                        maxLines = 1,
                         modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
                     )
                 }
@@ -816,11 +901,12 @@ fun WorkerJobCard(
                             color = ShiftRedTint
                         ) {
                             Text(
-                                text = "1 Spot Left",
+                                text = strings.oneSpotLeftLabel,
                                 fontSize = 11.sp,
-                                lineHeight = 13.sp,
+                                lineHeight = 14.sp,
                                 color = ShiftUrgentRed,
                                 fontWeight = FontWeight.Bold,
+                                maxLines = 1,
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                             )
                         }
@@ -832,9 +918,10 @@ fun WorkerJobCard(
                         Text(
                             text = job.distanceKm,
                             fontSize = 11.sp,
-                            lineHeight = 13.sp,
+                            lineHeight = 14.sp,
                             color = Color.White,
                             fontWeight = FontWeight.Medium,
+                            maxLines = 1,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                         )
                     }
@@ -848,12 +935,12 @@ fun WorkerJobCard(
                 verticalArrangement = Arrangement.spacedBy(7.dp)
             ) {
                 Text(
-                    text = job.title,
+                    text = localizedRoleTitle,
                     fontSize = 17.sp,
-                    lineHeight = 21.sp,
+                    lineHeight = 22.sp,
                     color = SlateTextPrimary,
                     fontWeight = FontWeight.Bold,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
 
@@ -871,7 +958,7 @@ fun WorkerJobCard(
                     Text(
                         text = job.businessName,
                         fontSize = 13.5.sp,
-                        lineHeight = 16.sp,
+                        lineHeight = 17.sp,
                         color = Color(0xFF334155),
                         fontWeight = FontWeight.Medium,
                         maxLines = 1,
@@ -942,27 +1029,48 @@ fun WorkerJobCard(
                     shape = JobButtonShape,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(48.dp)
+                        .defaultMinSize(minHeight = 48.dp)
                         .testTag("apply_button_${job.id}")
                 ) {
                     if (isApplied) {
                         Icon(
                             imageVector = Icons.Default.CheckCircle,
-                            contentDescription = "Applied",
+                            contentDescription = strings.appliedCheck,
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "Applied ✓",
-                            style = MaterialTheme.typography.labelLarge
+                            text = strings.appliedCheck,
+                            style = MaterialTheme.typography.labelLarge,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     } else {
                         Text(
-                            text = "Apply Free",
-                            style = MaterialTheme.typography.labelLarge
+                            text = strings.applyFree,
+                            style = MaterialTheme.typography.labelLarge,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
+
+                val inquiryMessage = remember(localizedRoleTitle, job.businessName, strings.whatsappJobInquiryTemplate) {
+                    strings.buildWhatsAppInquiryMessage(
+                        role = localizedRoleTitle,
+                        shopName = job.businessName
+                    )
+                }
+                DirectConnectRow(
+                    phone = job.employerPhone,
+                    whatsappMessage = inquiryMessage,
+                    context = context,
+                    callLabel = strings.callButtonLabel,
+                    whatsappLabel = strings.whatsappLabel,
+                    noContactPrompt = strings.noContactPromptInCard,
+                    callTestTag = "job_card_call_button_${job.id}",
+                    whatsappTestTag = "job_card_whatsapp_button_${job.id}"
+                )
             }
         }
     }
@@ -974,9 +1082,11 @@ fun UrgentAndMyShiftsScreen(
     applicationsState: UiState<List<JobApplication>>,
     appliedJobIds: Set<String>,
     isBusy: Boolean,
+    onOpenJobDetail: (JobPosting) -> Unit = {},
     onApplyJob: (JobPosting) -> Unit,
     onConfirmMorningCheckIn: (String) -> Unit
 ) {
+    val strings = LocalStrings.current
     val context = LocalContext.current
     var selectedSegment by remember { mutableIntStateOf(0) } // 0 = Urgent 1-Day, 1 = My Shifts
 
@@ -1028,11 +1138,12 @@ fun UrgentAndMyShiftsScreen(
                         )
                         Spacer(modifier = Modifier.width(5.dp))
                         Text(
-                            text = "Urgent 1-Day (${urgentJobs.size})",
-                            fontSize = 13.sp,
+                            text = "${strings.urgent1DayTab} (${urgentJobs.size})",
+                            fontSize = 12.5.sp,
                             fontWeight = FontWeight.Bold,
                             color = if (selectedSegment == 0) ShiftUrgentRed else SlateTextPrimary,
-                            maxLines = 1
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -1052,11 +1163,12 @@ fun UrgentAndMyShiftsScreen(
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Text(
-                            text = "My Shifts (${myApplications.size})",
-                            fontSize = 13.sp,
+                            text = "${strings.myShiftsTab} (${myApplications.size})",
+                            fontSize = 12.5.sp,
                             fontWeight = FontWeight.Bold,
                             color = if (selectedSegment == 1) ShiftRoyalBlue else SlateTextPrimary,
-                            maxLines = 1
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -1072,7 +1184,7 @@ fun UrgentAndMyShiftsScreen(
                     is UiState.Error -> {
                         Box(modifier = Modifier.padding(16.dp)) {
                             EmptyStateCard(
-                                title = "Unable to load urgent shifts",
+                                title = strings.noUrgentShiftsTitle,
                                 subtitle = urgentJobsState.message
                             )
                         }
@@ -1081,8 +1193,8 @@ fun UrgentAndMyShiftsScreen(
                         if (urgentJobs.isEmpty()) {
                             Box(modifier = Modifier.padding(16.dp)) {
                                 EmptyStateCard(
-                                    title = "No urgent 1-day shifts right now",
-                                    subtitle = "Check All Work or My Shifts to track your active applications."
+                                    title = strings.noUrgentShiftsTitle,
+                                    subtitle = strings.noUrgentShiftsSubtitle
                                 )
                             }
                         } else {
@@ -1098,10 +1210,12 @@ fun UrgentAndMyShiftsScreen(
                                 ) { job ->
                                     val isApplied = appliedJobIds.contains(job.id)
                                     val onApplyClick = remember(job.id) { { onApplyJob(job) } }
+                                    val onCardTap = remember(job.id) { { onOpenJobDetail(job) } }
                                     WorkerJobCard(
                                         job = job,
                                         isApplied = isApplied,
                                         isBusy = isBusy,
+                                        onCardClick = onCardTap,
                                         onApply = onApplyClick
                                     )
                                 }
@@ -1119,7 +1233,7 @@ fun UrgentAndMyShiftsScreen(
                     is UiState.Error -> {
                         Box(modifier = Modifier.padding(16.dp)) {
                             EmptyStateCard(
-                                title = "Unable to load shifts",
+                                title = strings.noShiftsAppliedTitle,
                                 subtitle = applicationsState.message
                             )
                         }
@@ -1128,8 +1242,8 @@ fun UrgentAndMyShiftsScreen(
                         if (myApplications.isEmpty()) {
                             Box(modifier = Modifier.padding(16.dp)) {
                                 EmptyStateCard(
-                                    title = "No shifts applied yet",
-                                    subtitle = "Tap Apply Free on any urgent 1-day shift or shop job to start."
+                                    title = strings.noShiftsAppliedTitle,
+                                    subtitle = strings.noShiftsAppliedSubtitle
                                 )
                             }
                         } else {
@@ -1201,8 +1315,10 @@ fun UrgentAndMyShiftsScreen(
                                                         .testTag("morning_checkin_${app.id}")
                                                 ) {
                                                     Text(
-                                                        text = "2-Hr Morning Check-In: Confirm I'm Coming",
-                                                        style = MaterialTheme.typography.labelLarge
+                                                        text = strings.confirmMorningCheckIn,
+                                                        style = MaterialTheme.typography.labelLarge,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
                                                     )
                                                 }
                                             }
@@ -1264,6 +1380,7 @@ fun WorkerProfileAndSettingsScreen(
     onSwitchToEmployer: () -> Unit,
     onLogout: () -> Unit
 ) {
+    val strings = LocalStrings.current
     val allSkills = listOf("Packing", "Delivery", "Shop Helper", "Telecalling", "Counter Staff")
     var name by remember(user?.name) { mutableStateOf(user?.name.orEmpty()) }
     var area by remember(user?.area) { mutableStateOf(user?.area ?: "Wellesley Ganj") }
@@ -1327,7 +1444,7 @@ fun WorkerProfileAndSettingsScreen(
                                     modifier = Modifier.size(14.dp)
                                 )
                                 Text(
-                                    text = "$reliability ★ Reliability",
+                                    text = "$reliability ★",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = Color(0xFF92400E)
                                 )
@@ -1350,7 +1467,7 @@ fun WorkerProfileAndSettingsScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Text(
-                        text = "Worker Details & Skills",
+                        text = strings.workerDetailsTitle,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = SlateTextPrimary
@@ -1359,7 +1476,7 @@ fun WorkerProfileAndSettingsScreen(
                     OutlinedTextField(
                         value = name,
                         onValueChange = { name = it },
-                        label = { Text("Full Name *") },
+                        label = { Text(strings.fullNameRequired) },
                         singleLine = true,
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedBorderColor = ShiftRoyalBlue,
@@ -1372,7 +1489,7 @@ fun WorkerProfileAndSettingsScreen(
                     OutlinedTextField(
                         value = area,
                         onValueChange = { area = it },
-                        label = { Text("Neighborhood / Area") },
+                        label = { Text(strings.neighborhoodArea) },
                         singleLine = true,
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedBorderColor = ShiftRoyalBlue,
@@ -1385,7 +1502,7 @@ fun WorkerProfileAndSettingsScreen(
                     OutlinedTextField(
                         value = phone,
                         onValueChange = { phone = it },
-                        label = { Text("WhatsApp / Call Number") },
+                        label = { Text(strings.mobileInputLabel) },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                         colors = OutlinedTextFieldDefaults.colors(
@@ -1397,7 +1514,7 @@ fun WorkerProfileAndSettingsScreen(
                     )
 
                     Text(
-                        text = "Your Skills",
+                        text = strings.yourSkillsLabel,
                         style = MaterialTheme.typography.labelLarge,
                         color = SlateTextPrimary
                     )
@@ -1440,7 +1557,7 @@ fun WorkerProfileAndSettingsScreen(
                         OutlinedTextField(
                             value = dailyPayText,
                             onValueChange = { dailyPayText = it.filter { ch -> ch.isDigit() } },
-                            label = { Text("Expected ₹/Day") },
+                            label = { Text(strings.expectedPerDayLabel) },
                             prefix = { Text("₹") },
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -1453,7 +1570,7 @@ fun WorkerProfileAndSettingsScreen(
                         OutlinedTextField(
                             value = monthlyPayText,
                             onValueChange = { monthlyPayText = it.filter { ch -> ch.isDigit() } },
-                            label = { Text("Expected ₹/Month") },
+                            label = { Text(strings.expectedPerMonthLabel) },
                             prefix = { Text("₹") },
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -1485,10 +1602,10 @@ fun WorkerProfileAndSettingsScreen(
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(48.dp)
+                            .defaultMinSize(minHeight = 48.dp)
                             .testTag("save_worker_profile_button")
                     ) {
-                        Text("Save Worker Profile", style = MaterialTheme.typography.labelLarge)
+                        Text(strings.saveWorkerProfile, style = MaterialTheme.typography.labelLarge)
                     }
                 }
             }
@@ -1513,13 +1630,13 @@ fun WorkerProfileAndSettingsScreen(
                         verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         Text(
-                            text = "Available Today",
+                            text = strings.availableTodayTitle,
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = SlateTextPrimary
                         )
                         Text(
-                            text = "Show nearby shopkeepers you are ready for urgent 1-day shifts.",
+                            text = strings.availableTodayDesc,
                             style = MaterialTheme.typography.bodySmall,
                             color = SlateTextSecondary
                         )
@@ -1549,13 +1666,13 @@ fun WorkerProfileAndSettingsScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
-                        text = "Account Mode (Worker)",
+                        text = strings.accountModeWorker,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = SlateTextPrimary
                     )
                     Text(
-                        text = "Need staff for your shop or business? Switch to Employer mode to post work in 30 seconds.",
+                        text = strings.switchToEmployerDesc,
                         style = MaterialTheme.typography.bodySmall,
                         color = SlateTextSecondary
                     )
@@ -1565,15 +1682,17 @@ fun WorkerProfileAndSettingsScreen(
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(48.dp)
+                            .defaultMinSize(minHeight = 48.dp)
                             .testTag("settings_switch_role_button")
                     ) {
                         Icon(Icons.Default.SwapHoriz, contentDescription = null, tint = ShiftRoyalBlue)
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "Switch to Employer Mode (Hire Staff)",
+                            text = strings.switchToEmployerButton,
                             color = ShiftRoyalBlue,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -1585,12 +1704,12 @@ fun WorkerProfileAndSettingsScreen(
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(48.dp)
+                    .defaultMinSize(minHeight = 48.dp)
                     .testTag("worker_logout_button")
             ) {
                 Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null, tint = ShiftUrgentRed)
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("Logout", color = ShiftUrgentRed, fontWeight = FontWeight.Bold)
+                Text(strings.logoutLabel, color = ShiftUrgentRed, fontWeight = FontWeight.Bold)
             }
         }
     }

@@ -83,8 +83,12 @@ import com.example.data.onGoogleSignInClicked
 import com.example.data.registerWithEmail
 import com.example.data.sendIndianPhoneOtp
 import com.example.data.signInWithEmail
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.ui.text.style.TextOverflow
 import com.example.data.verifyIndianPhoneOtp
+import com.example.localization.LocalStrings
 import com.example.ui.components.GoogleGIcon
+import com.example.ui.components.LanguagePillButton
 import com.example.ui.components.TurantMascotCharacter
 import com.example.ui.components.TurantStaffWordmark
 import com.example.ui.theme.OffWhiteBackground
@@ -179,13 +183,25 @@ fun TurantMascotSplash(
                 lookAtSearch = false,
                 animate = true
             )
-            TurantStaffWordmark(fontSize = 36.sp)
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = PureWhiteCard,
+                border = BorderStroke(1.dp, SlateBorder)
+            ) {
+                Box(
+                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 14.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    TurantStaffWordmark(fontSize = 34.sp)
+                }
+            }
+            val strings = LocalStrings.current
             Surface(
                 shape = RoundedCornerShape(100.dp),
                 color = ShiftBlueTint
             ) {
                 Text(
-                    text = "Kaam aur Staff — Dono Turant.",
+                    text = strings.tagline,
                     fontSize = 13.5.sp,
                     fontWeight = FontWeight.Bold,
                     color = ShiftRoyalBlue,
@@ -198,8 +214,10 @@ fun TurantMascotSplash(
 
 @Composable
 fun AuthScreen(
-    onAuthSuccess: () -> Unit
+    onAuthSuccess: () -> Unit,
+    onOpenLanguageSwitcher: (() -> Unit)? = null
 ) {
+    val strings = LocalStrings.current
     val context = LocalContext.current
     val activity = remember(context) {
         (context as? Activity) ?: context.findActivity()
@@ -318,24 +336,34 @@ fun AuthScreen(
             .background(TurantCrimson)
             .imePadding()
     ) {
-        // Upper Crimson Section with Centered White Brand Card
+        // Upper Crimson Section with Centered White Brand Card + Compact Language Switcher
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .statusBarsPadding()
-                .padding(horizontal = 28.dp, vertical = 24.dp),
-            contentAlignment = Alignment.Center
+                .padding(horizontal = 24.dp, vertical = 22.dp)
         ) {
+            if (onOpenLanguageSwitcher != null) {
+                LanguagePillButton(
+                    onClick = onOpenLanguageSwitcher,
+                    modifier = Modifier.align(Alignment.TopEnd)
+                )
+            }
             Surface(
                 shape = RoundedCornerShape(22.dp),
                 color = PureWhiteCard,
                 shadowElevation = 4.dp,
                 modifier = Modifier
+                    .align(Alignment.Center)
+                    .padding(top = if (onOpenLanguageSwitcher != null) 28.dp else 0.dp)
                     .widthIn(max = 320.dp)
-                    .fillMaxWidth(0.84f)
-                    .height(108.dp)
+                    .fillMaxWidth(0.86f)
+                    .height(104.dp)
             ) {
-                Box(contentAlignment = Alignment.Center) {
+                Box(
+                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 16.dp),
+                    contentAlignment = Alignment.Center
+                ) {
                     TurantStaffWordmark(fontSize = 31.sp)
                 }
             }
@@ -403,16 +431,18 @@ fun AuthScreen(
                             drawPath(blob, color = TurantPeriwinkleBlob)
                         }
                         Text(
-                            text = "Log in",
-                            fontSize = 32.sp,
+                            text = strings.loginTitle,
+                            fontSize = 30.sp,
+                            lineHeight = 36.sp,
                             fontWeight = FontWeight.Black,
                             color = TurantInkBlack
                         )
                     }
 
                     Text(
-                        text = "Free 1-tap sign in for workers & shop owners.",
+                        text = strings.loginSubtitle,
                         fontSize = 13.5.sp,
+                        lineHeight = 19.sp,
                         color = SlateTextSecondary,
                         fontWeight = FontWeight.Medium,
                         textAlign = TextAlign.Center
@@ -480,7 +510,7 @@ fun AuthScreen(
                                     )
                                     Spacer(modifier = Modifier.width(10.dp))
                                     Text(
-                                        text = "Signing in...",
+                                        text = strings.signingIn,
                                         fontSize = 15.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = TurantInkBlack
@@ -489,11 +519,12 @@ fun AuthScreen(
                                     GoogleGIcon(modifier = Modifier.size(21.dp))
                                     Spacer(modifier = Modifier.width(12.dp))
                                     Text(
-                                        text = "Continue with Google",
-                                        fontSize = 15.5.sp,
+                                        text = strings.continueWithGoogle,
+                                        fontSize = 15.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = TurantInkBlack,
-                                        maxLines = 1
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }
@@ -509,7 +540,7 @@ fun AuthScreen(
                     ) {
                         HorizontalDivider(modifier = Modifier.weight(1f), color = SlateBorder)
                         Text(
-                            text = "or",
+                            text = strings.orDivider,
                             fontSize = 12.5.sp,
                             color = SlateTextSecondary,
                             fontWeight = FontWeight.Medium
@@ -535,7 +566,7 @@ fun AuthScreen(
                         ),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(50.dp)
+                            .defaultMinSize(minHeight = 50.dp)
                             .testTag("toggle_email_auth_button")
                     ) {
                         Icon(
@@ -546,10 +577,12 @@ fun AuthScreen(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "Sign in with Email",
+                            text = strings.signInWithEmail,
                             fontSize = 14.5.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = if (showEmailForm) ShiftRoyalBlue else SlateTextPrimary
+                            color = if (showEmailForm) ShiftRoyalBlue else SlateTextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Spacer(modifier = Modifier.weight(1f))
                         Icon(
@@ -590,10 +623,12 @@ fun AuthScreen(
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
                                         Text(
-                                            text = "Sign In",
+                                            text = strings.signInTab,
                                             fontSize = 13.5.sp,
                                             fontWeight = if (!isEmailSignUp) FontWeight.Bold else FontWeight.Medium,
-                                            color = if (!isEmailSignUp) ShiftRoyalBlue else SlateTextSecondary
+                                            color = if (!isEmailSignUp) ShiftRoyalBlue else SlateTextSecondary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
                                 }
@@ -613,10 +648,12 @@ fun AuthScreen(
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
                                         Text(
-                                            text = "Create Account",
+                                            text = strings.createAccountTab,
                                             fontSize = 13.5.sp,
                                             fontWeight = if (isEmailSignUp) FontWeight.Bold else FontWeight.Medium,
-                                            color = if (isEmailSignUp) ShiftRoyalBlue else SlateTextSecondary
+                                            color = if (isEmailSignUp) ShiftRoyalBlue else SlateTextSecondary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
                                 }
@@ -624,7 +661,7 @@ fun AuthScreen(
 
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Text(
-                                    text = "EMAIL ADDRESS",
+                                    text = strings.emailAddressLabel,
                                     fontSize = 11.5.sp,
                                     fontWeight = FontWeight.ExtraBold,
                                     color = Color(0xFF1E3A8A),
@@ -674,7 +711,7 @@ fun AuthScreen(
 
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Text(
-                                    text = "PASSWORD",
+                                    text = strings.passwordLabel,
                                     fontSize = 11.5.sp,
                                     fontWeight = FontWeight.ExtraBold,
                                     color = Color(0xFF1E3A8A),
@@ -699,7 +736,7 @@ fun AuthScreen(
                                         ) {
                                             if (password.isEmpty()) {
                                                 Text(
-                                                    text = "Minimum 6 characters",
+                                                    text = strings.minCharsPlaceholder,
                                                     fontSize = 14.sp,
                                                     color = SlateMuted
                                                 )
@@ -756,7 +793,7 @@ fun AuthScreen(
                                 shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(50.dp)
+                                    .defaultMinSize(minHeight = 50.dp)
                                     .testTag("email_submit_button")
                             ) {
                                 if (isLoading) {
@@ -767,7 +804,7 @@ fun AuthScreen(
                                     )
                                 } else {
                                     Text(
-                                        text = if (isEmailSignUp) "Create Account with Email" else "Sign in with Email",
+                                        text = if (isEmailSignUp) strings.createAccountWithEmail else strings.signInWithEmail,
                                         fontSize = 15.sp,
                                         fontWeight = FontWeight.Bold
                                     )
@@ -833,7 +870,7 @@ fun AuthScreen(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "Phone OTP (Test Mode)",
+                            text = strings.phoneOtpTestMode,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Medium,
                             color = SlateTextSecondary
@@ -854,7 +891,7 @@ fun AuthScreen(
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Text(
-                                    text = "Test Mode: Works for whitelisted test phone numbers with OTP 123456 (₹0 SMS charges).",
+                                    text = strings.phoneOtpTestHint,
                                     fontSize = 11.5.sp,
                                     color = SlateTextSecondary,
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
@@ -866,7 +903,7 @@ fun AuthScreen(
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Text(
-                                    text = "TEST PHONE NO.",
+                                    text = strings.testPhoneLabel,
                                     fontSize = 11.5.sp,
                                     fontWeight = FontWeight.ExtraBold,
                                     color = Color(0xFF1E3A8A),
@@ -898,7 +935,7 @@ fun AuthScreen(
                                         ) {
                                             if (phoneDigits.isEmpty()) {
                                                 Text(
-                                                    text = "10-digit test number",
+                                                    text = strings.tenDigitTestHint,
                                                     fontSize = 14.sp,
                                                     color = SlateMuted
                                                 )
@@ -942,9 +979,9 @@ fun AuthScreen(
                                                 contentAlignment = Alignment.Center
                                             ) {
                                                 val label = when {
-                                                    verificationId == null -> "Send OTP"
+                                                    verificationId == null -> strings.sendOtp
                                                     resendCooldownSec > 0 -> "${resendCooldownSec}s"
-                                                    else -> "Resend"
+                                                    else -> strings.resend
                                                 }
                                                 Text(
                                                     text = label,
@@ -963,7 +1000,7 @@ fun AuthScreen(
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Text(
-                                    text = "TEST OTP CODE",
+                                    text = strings.testOtpCodeLabel,
                                     fontSize = 11.5.sp,
                                     fontWeight = FontWeight.ExtraBold,
                                     color = Color(0xFF1E3A8A),
@@ -984,7 +1021,7 @@ fun AuthScreen(
                                     ) {
                                         if (otpCode.isEmpty()) {
                                             Text(
-                                                text = "Enter 123456",
+                                                text = strings.enterTestOtpHint,
                                                 fontSize = 14.sp,
                                                 color = SlateMuted
                                             )
@@ -1035,7 +1072,7 @@ fun AuthScreen(
                                     )
                                 } else {
                                     Text(
-                                        text = "Verify Test OTP",
+                                        text = strings.verifyTestOtp,
                                         fontSize = 14.5.sp,
                                         fontWeight = FontWeight.SemiBold
                                     )

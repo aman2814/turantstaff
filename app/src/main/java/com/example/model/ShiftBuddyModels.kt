@@ -92,8 +92,73 @@ data class JobPosting(
     val spotsLeft: Int = 1,
     val status: String = "open", // "open" | "active" | "filled" | "completed"
     val createdAtMillis: Long = 0L,
+    val payoutCycle: String = "Monthly", // "Monthly" | "Weekly" | "Daily"
+    val salarySlab: String = "",
+    val salaryNotes: String = "",
+    val weeklyOff: String = "Sunday Off",
+    val experienceRequired: String = "Fresher OK",
+    val skillsRequired: List<String> = emptyList(),
+    val jobHighlights: String = "",
+    val aboutShop: String = "",
+    val voiceNoteUrl: String = "",
+    val voiceNoteBase64: String = "",
+    val voiceNoteTranscript: String = "",
+    val voiceNoteDurationSec: Int = 0,
+    val hasVoiceAudio: Boolean = false,
+    val shopRating: Double = 4.8,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Immutable
+@Keep
+@IgnoreExtraProperties
+data class JobAudioMedia(
+    @DocumentId val id: String = "",
+    val employerId: String = "",
+    val jobId: String = "",
+    val voiceNoteBase64: String = "",
+    val durationSec: Int = 0,
+    val format: String = "aac_16kbps_mono",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Immutable
+@Keep
+@IgnoreExtraProperties
+data class ShopReview(
+    @DocumentId val id: String = "",
+    val employerId: String = "",
+    val businessName: String = "",
+    val workerId: String = "",
+    val workerName: String = "",
+    val rating: Int = 5,
+    val comment: String = "",
+    val roleWorked: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Immutable
+@Keep
+@IgnoreExtraProperties
+data class ShopFollow(
+    @DocumentId val id: String = "",
+    val employerId: String = "",
+    val businessName: String = "",
+    val workerId: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null
+)
+
+@Immutable
+@Keep
+@IgnoreExtraProperties
+data class SavedJob(
+    @DocumentId val id: String = "",
+    val jobId: String = "",
+    val workerId: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null
 )
 
 @Immutable

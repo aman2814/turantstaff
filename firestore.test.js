@@ -421,3 +421,128 @@ test("Applications collection: apply, ad-unlock, morning check-in, completion & 
     })
   );
 });
+
+test("Voice-first job fields, shop reviews, shop follows, and saved jobs enforce zero-trust rules", async () => {
+  const empDb = testEnv.authenticatedContext(EMPLOYER_UID).firestore();
+  const workerDb = testEnv.authenticatedContext(WORKER_UID).firestore();
+  const otherDb = testEnv.authenticatedContext(OTHER_UID).firestore();
+  const created = pastDate(10000);
+
+  // Voice-first job with compressed voice note & structured fields succeeds
+  await assertSucceeds(
+    empDb.collection("jobs").doc("voice_job_1").set({
+      employerId: EMPLOYER_UID,
+      employerPhone: "+919876543210",
+      businessName: "Shree Ganesh Kirana",
+      shopPhotoBase64: "base64_img_payload",
+      title: "Shop Helper",
+      hireType: "full_time",
+      payAmount: 11000,
+      payUnit: "per_month",
+      date: "Immediate Joining",
+      shiftTiming: "10 AM – 8 PM",
+      landmark: "Wellesley Ganj",
+      distanceKm: "0.5 km",
+      spotsLeft: 2,
+      status: "active",
+      createdAtMillis: Date.now(),
+      payoutCycle: "Monthly",
+      salarySlab: "₹10,000–₹12,000/mo",
+      salaryNotes: "Overtime & tea included",
+      weeklyOff: "Sunday Off",
+      experienceRequired: "Fresher OK",
+      skillsRequired: ["Counter", "Packing"],
+      jobHighlights: "Manage counter billing and customer packing.",
+      aboutShop: "Busy family kirana store near Ghantaghar.",
+      voiceNoteTranscript: "Subah 10 se raat 8 baje tak shop helper chahiye.",
+      voiceNoteDurationSec: 15,
+      hasVoiceAudio: true,
+      shopRating: 4.8,
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  // Lazy-loaded 16kbps AAC audio subcollection document at jobs/{jobId}/media/audio
+  await assertSucceeds(
+    empDb.collection("jobs").doc("voice_job_1").collection("media").doc("audio").set({
+      employerId: EMPLOYER_UID,
+      jobId: "voice_job_1",
+      voiceNoteBase64: "AAAAGGZ0eXBtcDQyAAAAAG1wNDJpc29t",
+      durationSec: 15,
+      format: "aac_16kbps_mono",
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  // Worker can lazy-fetch audio doc on Play, but cannot list or overwrite it
+  await assertSucceeds(
+    workerDb.collection("jobs").doc("voice_job_1").collection("media").doc("audio").get()
+  );
+  await assertFails(
+    workerDb.collection("jobs").doc("voice_job_1").collection("media").get()
+  );
+  await assertFails(
+    otherDb.collection("jobs").doc("voice_job_1").collection("media").doc("audio").set({
+      employerId: OTHER_UID,
+      jobId: "voice_job_1",
+      voiceNoteBase64: "hacked",
+      durationSec: 5,
+      format: "aac_16kbps_mono",
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  // Worker can post a shop review with composite ID employerId_workerId
+  const reviewId = `${EMPLOYER_UID}_${WORKER_UID}`;
+  await assertSucceeds(
+    workerDb.collection("shop_reviews").doc(reviewId).set({
+      employerId: EMPLOYER_UID,
+      businessName: "Shree Ganesh Kirana",
+      workerId: WORKER_UID,
+      workerName: "Vikram Verma",
+      rating: 5,
+      comment: "Pays on time every month, polite shop owner.",
+      roleWorked: "Shop Helper",
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+  await assertSucceeds(
+    workerDb.collection("shop_reviews").where("employerId", "==", EMPLOYER_UID).get()
+  );
+  // Another worker cannot modify someone else's review
+  await assertFails(
+    otherDb.collection("shop_reviews").doc(reviewId).update({
+      comment: "Fake edit",
+      updatedAt: pastDate(500),
+    })
+  );
+
+  // Worker can follow/unfollow shop and save/unsave job
+  const followId = `${EMPLOYER_UID}_${WORKER_UID}`;
+  await assertSucceeds(
+    workerDb.collection("shop_follows").doc(followId).set({
+      employerId: EMPLOYER_UID,
+      businessName: "Shree Ganesh Kirana",
+      workerId: WORKER_UID,
+      createdAt: created,
+    })
+  );
+  await assertSucceeds(workerDb.collection("shop_follows").where("workerId", "==", WORKER_UID).get());
+  await assertFails(otherDb.collection("shop_follows").doc(followId).delete());
+  await assertSucceeds(workerDb.collection("shop_follows").doc(followId).delete());
+
+  const savedId = `voice_job_1_${WORKER_UID}`;
+  await assertSucceeds(
+    workerDb.collection("saved_jobs").doc(savedId).set({
+      jobId: "voice_job_1",
+      workerId: WORKER_UID,
+      createdAt: created,
+    })
+  );
+  await assertSucceeds(workerDb.collection("saved_jobs").where("workerId", "==", WORKER_UID).get());
+  await assertSucceeds(workerDb.collection("saved_jobs").doc(savedId).delete());
+});

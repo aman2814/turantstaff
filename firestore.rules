@@ -100,6 +100,42 @@ service cloud.firestore {
              data.spotsLeft is int && data.spotsLeft >= 1 && data.spotsLeft <= 50 &&
              data.status in ['open', 'active', 'filled', 'completed'] &&
              (!('createdAtMillis' in data) || (data.createdAtMillis is int && data.createdAtMillis >= 0)) &&
+             (!('payoutCycle' in data) || data.payoutCycle in ['Monthly', 'Weekly', 'Daily']) &&
+             (!('salarySlab' in data) || (data.salarySlab is string && data.salarySlab.size() <= 60)) &&
+             (!('salaryNotes' in data) || (data.salaryNotes is string && data.salaryNotes.size() <= 240)) &&
+             (!('weeklyOff' in data) || (data.weeklyOff is string && data.weeklyOff.size() <= 60)) &&
+             (!('experienceRequired' in data) || (data.experienceRequired is string && data.experienceRequired.size() <= 40)) &&
+             (!('skillsRequired' in data) || (data.skillsRequired is list && data.skillsRequired.size() <= 12)) &&
+             (!('jobHighlights' in data) || (data.jobHighlights is string && data.jobHighlights.size() <= 800)) &&
+             (!('aboutShop' in data) || (data.aboutShop is string && data.aboutShop.size() <= 800)) &&
+             (!('voiceNoteUrl' in data) || (data.voiceNoteUrl is string && data.voiceNoteUrl.size() <= 400)) &&
+             (!('voiceNoteBase64' in data) || (data.voiceNoteBase64 is string && data.voiceNoteBase64.size() <= 220000)) &&
+             (!('voiceNoteTranscript' in data) || (data.voiceNoteTranscript is string && data.voiceNoteTranscript.size() <= 1500)) &&
+             (!('voiceNoteDurationSec' in data) || (data.voiceNoteDurationSec is int && data.voiceNoteDurationSec >= 0 && data.voiceNoteDurationSec <= 120)) &&
+             (!('hasVoiceAudio' in data) || data.hasVoiceAudio is bool) &&
+             (!('shopRating' in data) || ((data.shopRating is float || data.shopRating is int) && data.shopRating >= 1.0 && data.shopRating <= 5.0)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidJobAudioMedia(data, jobId) {
+      return data.employerId is string && data.employerId.size() >= 1 && data.employerId.size() <= 128 &&
+             data.jobId == jobId &&
+             data.voiceNoteBase64 is string && data.voiceNoteBase64.size() >= 1 && data.voiceNoteBase64.size() <= 220000 &&
+             data.durationSec is int && data.durationSec >= 1 && data.durationSec <= 60 &&
+             data.format is string && data.format.size() >= 1 && data.format.size() <= 40 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidShopReview(data) {
+      return data.employerId is string && data.employerId.size() >= 1 && data.employerId.size() <= 128 &&
+             data.businessName is string && data.businessName.size() >= 1 && data.businessName.size() <= 80 &&
+             data.workerId is string && data.workerId.size() >= 1 && data.workerId.size() <= 128 &&
+             data.workerName is string && data.workerName.size() >= 1 && data.workerName.size() <= 60 &&
+             data.rating is int && data.rating >= 1 && data.rating <= 5 &&
+             data.comment is string && data.comment.size() >= 2 && data.comment.size() <= 300 &&
+             (!('roleWorked' in data) || (data.roleWorked is string && data.roleWorked.size() <= 80)) &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
@@ -210,7 +246,15 @@ service cloud.firestore {
                        isValidId(jobId) &&
                        incoming().employerId == request.auth.uid &&
                        incoming().keys().hasAll(['employerId', 'employerPhone', 'businessName', 'shopPhotoBase64', 'title', 'hireType', 'payAmount', 'payUnit', 'date', 'shiftTiming', 'landmark', 'distanceKm', 'spotsLeft', 'status', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['employerId', 'employerPhone', 'businessName', 'shopPhotoBase64', 'title', 'hireType', 'durationMonths', 'payAmount', 'payUnit', 'date', 'shiftTiming', 'landmark', 'distanceKm', 'latitude', 'longitude', 'locality', 'spotsLeft', 'status', 'createdAtMillis', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly([
+                         'employerId', 'employerPhone', 'businessName', 'shopPhotoBase64', 'title',
+                         'hireType', 'durationMonths', 'payAmount', 'payUnit', 'date', 'shiftTiming',
+                         'landmark', 'distanceKm', 'latitude', 'longitude', 'locality', 'spotsLeft',
+                         'status', 'createdAtMillis', 'payoutCycle', 'salarySlab', 'salaryNotes',
+                         'weeklyOff', 'experienceRequired', 'skillsRequired', 'jobHighlights',
+                         'aboutShop', 'voiceNoteUrl', 'voiceNoteBase64', 'voiceNoteTranscript',
+                         'voiceNoteDurationSec', 'hasVoiceAudio', 'shopRating', 'createdAt', 'updatedAt'
+                       ]) &&
                        isValidJob(incoming());
 
       allow update: if isSignedIn() &&
@@ -223,6 +267,38 @@ service cloud.firestore {
                        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'spotsLeft', 'title', 'payAmount', 'payUnit', 'date', 'shiftTiming', 'landmark', 'latitude', 'longitude', 'locality', 'updatedAt']);
 
       allow delete: if isSignedIn() && isValidId(jobId) && existing().employerId == request.auth.uid;
+
+      match /media/{mediaId} {
+        allow get: if isSignedIn() &&
+                      isValidId(jobId) &&
+                      mediaId == 'audio' &&
+                      exists(/databases/$(database)/documents/jobs/$(jobId)) &&
+                      (get(/databases/$(database)/documents/jobs/$(jobId)).data.status in ['open', 'active'] ||
+                       get(/databases/$(database)/documents/jobs/$(jobId)).data.employerId == request.auth.uid);
+
+        allow list: if false;
+
+        allow create: if isSignedIn() &&
+                         isValidId(jobId) &&
+                         mediaId == 'audio' &&
+                         incoming().employerId == request.auth.uid &&
+                         incoming().keys().hasAll(['employerId', 'jobId', 'voiceNoteBase64', 'durationSec', 'format', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['employerId', 'jobId', 'voiceNoteBase64', 'durationSec', 'format', 'createdAt', 'updatedAt']) &&
+                         exists(/databases/$(database)/documents/jobs/$(jobId)) &&
+                         get(/databases/$(database)/documents/jobs/$(jobId)).data.employerId == request.auth.uid &&
+                         isValidJobAudioMedia(incoming(), jobId);
+
+        allow update: if isSignedIn() &&
+                         isValidId(jobId) &&
+                         mediaId == 'audio' &&
+                         existing().employerId == request.auth.uid &&
+                         incoming().employerId == existing().employerId &&
+                         incoming().jobId == existing().jobId &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidJobAudioMedia(incoming(), jobId);
+
+        allow delete: if isSignedIn() && isValidId(jobId) && mediaId == 'audio' && existing().employerId == request.auth.uid;
+      }
     }
 
     match /applications/{applicationId} {
@@ -279,6 +355,71 @@ service cloud.firestore {
                        isValidId(applicationId) &&
                        existing().workerId == request.auth.uid &&
                        existing().status == 'applied';
+    }
+
+    match /shop_reviews/{reviewId} {
+      allow get: if isSignedIn() && isValidId(reviewId);
+      allow list: if isSignedIn() && resource.data.employerId is string;
+
+      allow create: if isSignedIn() &&
+                       isValidId(reviewId) &&
+                       incoming().workerId == request.auth.uid &&
+                       reviewId == (incoming().employerId + '_' + request.auth.uid) &&
+                       incoming().keys().hasAll(['employerId', 'businessName', 'workerId', 'workerName', 'rating', 'comment', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['employerId', 'businessName', 'workerId', 'workerName', 'rating', 'comment', 'roleWorked', 'createdAt', 'updatedAt']) &&
+                       isValidShopReview(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(reviewId) &&
+                       existing().workerId == request.auth.uid &&
+                       incoming().employerId == existing().employerId &&
+                       incoming().workerId == existing().workerId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['rating', 'comment', 'roleWorked', 'updatedAt']) &&
+                       isValidShopReview(incoming());
+
+      allow delete: if isSignedIn() && isValidId(reviewId) && existing().workerId == request.auth.uid;
+    }
+
+    match /shop_follows/{followId} {
+      allow get: if isSignedIn() && isValidId(followId) &&
+                    (
+                      (resource == null && followId.matches('^[a-zA-Z0-9_\\-]+_' + request.auth.uid + '$')) ||
+                      (resource != null && resource.data.workerId == request.auth.uid)
+                    );
+      allow list: if isSignedIn() && resource.data.workerId == request.auth.uid;
+
+      allow create: if isSignedIn() &&
+                       isValidId(followId) &&
+                       incoming().workerId == request.auth.uid &&
+                       followId == (incoming().employerId + '_' + request.auth.uid) &&
+                       incoming().employerId is string && incoming().employerId.size() >= 1 && incoming().employerId.size() <= 128 &&
+                       incoming().businessName is string && incoming().businessName.size() >= 1 && incoming().businessName.size() <= 80 &&
+                       incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                       incoming().keys().hasAll(['employerId', 'businessName', 'workerId', 'createdAt']) &&
+                       incoming().keys().hasOnly(['employerId', 'businessName', 'workerId', 'createdAt']);
+
+      allow delete: if isSignedIn() && isValidId(followId) && existing().workerId == request.auth.uid;
+    }
+
+    match /saved_jobs/{savedId} {
+      allow get: if isSignedIn() && isValidId(savedId) &&
+                    (
+                      (resource == null && savedId.matches('^[a-zA-Z0-9_\\-]+_' + request.auth.uid + '$')) ||
+                      (resource != null && resource.data.workerId == request.auth.uid)
+                    );
+      allow list: if isSignedIn() && resource.data.workerId == request.auth.uid;
+
+      allow create: if isSignedIn() &&
+                       isValidId(savedId) &&
+                       incoming().workerId == request.auth.uid &&
+                       savedId == (incoming().jobId + '_' + request.auth.uid) &&
+                       incoming().jobId is string && incoming().jobId.size() >= 1 && incoming().jobId.size() <= 128 &&
+                       incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                       incoming().keys().hasAll(['jobId', 'workerId', 'createdAt']) &&
+                       incoming().keys().hasOnly(['jobId', 'workerId', 'createdAt']);
+
+      allow delete: if isSignedIn() && isValidId(savedId) && existing().workerId == request.auth.uid;
     }
   }
 }

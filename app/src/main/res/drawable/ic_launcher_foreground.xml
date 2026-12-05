@@ -3,6 +3,6 @@
     <item
         android:width="66dp"
         android:height="66dp"
-        android:drawable="@drawable/ic_shiftbuddy_fg"
+        android:drawable="@drawable/ic_turantstaff_fg"
         android:gravity="center" />
 </layer-list>

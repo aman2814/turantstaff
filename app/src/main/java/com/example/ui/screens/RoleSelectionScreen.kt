@@ -60,7 +60,10 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.layout.defaultMinSize
 import com.example.R
+import com.example.localization.LocalStrings
+import com.example.ui.components.LanguagePillButton
 import com.example.ui.components.TurantStaffWordmark
 import com.example.ui.theme.PureWhiteCard
 import com.example.ui.theme.ShiftBlueTint
@@ -85,8 +88,10 @@ fun hasSavedMobileNumber(phone: String?): Boolean {
 fun MobileNumberOnboardingScreen(
     isBusy: Boolean,
     onSaveMobile: (String) -> Unit,
-    onLogout: () -> Unit
+    onLogout: () -> Unit,
+    onOpenLanguageSwitcher: (() -> Unit)? = null
 ) {
+    val strings = LocalStrings.current
     var digits by remember { mutableStateOf("") }
     var errorText by remember { mutableStateOf<String?>(null) }
 
@@ -99,6 +104,14 @@ fun MobileNumberOnboardingScreen(
             .imePadding(),
         contentAlignment = Alignment.Center
     ) {
+        if (onOpenLanguageSwitcher != null) {
+            LanguagePillButton(
+                onClick = onOpenLanguageSwitcher,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(16.dp)
+            )
+        }
         Column(
             modifier = Modifier
                 .widthIn(max = 520.dp)
@@ -126,7 +139,7 @@ fun MobileNumberOnboardingScreen(
             }
 
             Text(
-                text = "Enter Your 10-Digit Mobile / WhatsApp Number",
+                text = strings.mobileOnboardingTitle,
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.Bold,
                 color = SlateTextPrimary,
@@ -134,7 +147,7 @@ fun MobileNumberOnboardingScreen(
             )
 
             Text(
-                text = "Workers and shop owners use this number for direct Call and WhatsApp once matched — no OTP SMS needed.",
+                text = strings.mobileOnboardingSubtitle,
                 style = MaterialTheme.typography.bodyMedium,
                 color = SlateTextSecondary,
                 textAlign = TextAlign.Center
@@ -146,7 +159,7 @@ fun MobileNumberOnboardingScreen(
                     digits = input.filter { it.isDigit() }.take(10)
                     errorText = null
                 },
-                label = { Text("10-Digit Mobile / WhatsApp Number *") },
+                label = { Text(strings.mobileInputLabel) },
                 placeholder = { Text("9876543210") },
                 prefix = {
                     Text(
@@ -157,7 +170,7 @@ fun MobileNumberOnboardingScreen(
                 },
                 supportingText = {
                     Text(
-                        text = "${digits.length}/10 digits",
+                        text = "${digits.length}/10 ${strings.digitsSuffix}",
                         color = if (digits.length == 10) ShiftEmeraldGreen else SlateTextSecondary
                     )
                 },
@@ -188,7 +201,7 @@ fun MobileNumberOnboardingScreen(
             Button(
                 onClick = {
                     if (digits.length != 10) {
-                        errorText = "Please enter a valid 10-digit Indian mobile or WhatsApp number."
+                        errorText = strings.mobileOnboardingTitle
                     } else {
                         onSaveMobile("+91$digits")
                     }
@@ -201,7 +214,7 @@ fun MobileNumberOnboardingScreen(
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(52.dp)
+                    .defaultMinSize(minHeight = 52.dp)
                     .testTag("save_mobile_number_button")
             ) {
                 if (isBusy) {
@@ -212,7 +225,7 @@ fun MobileNumberOnboardingScreen(
                     )
                 } else {
                     Text(
-                        text = "Save & Continue",
+                        text = strings.saveAndContinue,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
@@ -223,7 +236,7 @@ fun MobileNumberOnboardingScreen(
                 onClick = onLogout,
                 enabled = !isBusy,
                 modifier = Modifier
-                    .height(48.dp)
+                    .defaultMinSize(minHeight = 48.dp)
                     .testTag("mobile_onboarding_logout_button")
             ) {
                 Icon(
@@ -234,7 +247,7 @@ fun MobileNumberOnboardingScreen(
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                    text = "Use a different account",
+                    text = strings.useDifferentAccount,
                     color = SlateTextSecondary
                 )
             }
@@ -246,8 +259,10 @@ fun MobileNumberOnboardingScreen(
 fun RoleSelectionScreen(
     isBusy: Boolean,
     initialPhone: String = "",
-    onCreateProfile: (name: String, phone: String, role: String, area: String) -> Unit
+    onCreateProfile: (name: String, phone: String, role: String, area: String) -> Unit,
+    onOpenLanguageSwitcher: (() -> Unit)? = null
 ) {
+    val strings = LocalStrings.current
     val authUser = Firebase.auth.currentUser
     var name by remember { mutableStateOf(authUser?.displayName.orEmpty()) }
     var area by remember { mutableStateOf("Wellesley Ganj") }
@@ -270,15 +285,24 @@ fun RoleSelectionScreen(
                 .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            TurantStaffWordmark(fontSize = 28.sp)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TurantStaffWordmark(fontSize = 28.sp)
+                if (onOpenLanguageSwitcher != null) {
+                    LanguagePillButton(onClick = onOpenLanguageSwitcher)
+                }
+            }
             Text(
-                text = "Welcome to TurantStaff",
+                text = strings.welcomeToTurantStaff,
                 style = MaterialTheme.typography.headlineMedium,
                 color = ShiftRoyalBlue,
                 fontWeight = FontWeight.Bold
             )
             Text(
-                text = "Tell us your name and how you want to start. You can switch modes anytime from Profile & Settings!",
+                text = strings.roleIntroSubtitle,
                 style = MaterialTheme.typography.bodyMedium,
                 color = SlateTextSecondary
             )
@@ -295,7 +319,7 @@ fun RoleSelectionScreen(
                     OutlinedTextField(
                         value = name,
                         onValueChange = { name = it },
-                        label = { Text("Your Full Name *") },
+                        label = { Text(strings.fullNameRequired) },
                         placeholder = { Text("e.g. Ramesh Gupta") },
                         leadingIcon = { Icon(Icons.Default.Person, contentDescription = null) },
                         singleLine = true,
@@ -306,7 +330,7 @@ fun RoleSelectionScreen(
                     OutlinedTextField(
                         value = area,
                         onValueChange = { area = it },
-                        label = { Text("Neighborhood / Market Area") },
+                        label = { Text(strings.neighborhoodArea) },
                         leadingIcon = { Icon(Icons.Default.LocationOn, contentDescription = null) },
                         singleLine = true,
                         modifier = Modifier
@@ -317,7 +341,7 @@ fun RoleSelectionScreen(
             }
 
             Text(
-                text = "Choose Your Mode",
+                text = strings.chooseYourMode,
                 style = MaterialTheme.typography.titleLarge,
                 color = SlateTextPrimary
             )
@@ -333,9 +357,9 @@ fun RoleSelectionScreen(
                 }
             } else {
                 RoleOptionCard(
-                    title = "Hire Staff",
-                    subtitle = "Post 1-day urgent shifts, monthly contracts, or full-time shop staff in 30 seconds.",
-                    badge = "Shopkeepers & Businesses",
+                    title = strings.hireStaffTitle,
+                    subtitle = strings.hireStaffSubtitle,
+                    badge = strings.hireStaffBadge,
                     imageRes = R.drawable.img_shop_kirana,
                     icon = Icons.Default.Storefront,
                     accentColor = ShiftRoyalBlue,
@@ -352,9 +376,9 @@ fun RoleSelectionScreen(
                 )
 
                 RoleOptionCard(
-                    title = "Find Work",
-                    subtitle = "Browse nearby verified shops paying ₹400–₹700/day cash or ₹10k–₹15k/month.",
-                    badge = "Earn Same-Day UPI",
+                    title = strings.findWorkTitle,
+                    subtitle = strings.findWorkSubtitle,
+                    badge = strings.findWorkBadge,
                     imageRes = R.drawable.img_shop_warehouse,
                     icon = Icons.Default.Work,
                     accentColor = ShiftEmeraldGreen,

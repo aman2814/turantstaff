@@ -82,6 +82,20 @@
         "spotsLeft": { "type": "integer", "description": "Remaining open spots" },
         "status": { "type": "string", "enum": ["open", "active", "filled", "completed"] },
         "createdAtMillis": { "type": "integer", "description": "Client-side creation epoch millis fallback for instant feed sorting" },
+        "payoutCycle": { "type": "string", "enum": ["Monthly", "Weekly", "Daily"] },
+        "salarySlab": { "type": "string" },
+        "salaryNotes": { "type": "string" },
+        "weeklyOff": { "type": "string" },
+        "experienceRequired": { "type": "string" },
+        "skillsRequired": { "type": "array" },
+        "jobHighlights": { "type": "string" },
+        "aboutShop": { "type": "string" },
+        "voiceNoteUrl": { "type": "string" },
+        "voiceNoteBase64": { "type": "string" },
+        "voiceNoteTranscript": { "type": "string" },
+        "voiceNoteDurationSec": { "type": "integer" },
+        "hasVoiceAudio": { "type": "boolean", "description": "True when compressed 16kbps AAC voice audio exists at jobs/{jobId}/media/audio" },
+        "shopRating": { "type": "number" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -119,6 +133,61 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["jobId", "jobTitle", "employerId", "employerPhone", "businessName", "workerId", "workerName", "workerPhone", "workerSkills", "workerVerified", "workerRating", "workerDistanceKm", "payAmount", "payUnit", "hireType", "date", "shiftTiming", "landmark", "status", "contactUnlocked", "createdAt", "updatedAt"]
+    },
+    "ShopReview": {
+      "title": "ShopReview",
+      "description": "Worker rating and review for a shopkeeper.",
+      "type": "object",
+      "properties": {
+        "employerId": { "type": "string" },
+        "businessName": { "type": "string" },
+        "workerId": { "type": "string" },
+        "workerName": { "type": "string" },
+        "rating": { "type": "integer" },
+        "comment": { "type": "string" },
+        "roleWorked": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["employerId", "businessName", "workerId", "workerName", "rating", "comment", "createdAt", "updatedAt"]
+    },
+    "ShopFollow": {
+      "title": "ShopFollow",
+      "description": "Worker subscription to follow a shop for new openings.",
+      "type": "object",
+      "properties": {
+        "employerId": { "type": "string" },
+        "businessName": { "type": "string" },
+        "workerId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["employerId", "businessName", "workerId", "createdAt"]
+    },
+    "SavedJob": {
+      "title": "SavedJob",
+      "description": "Worker saved/bookmarked job posting.",
+      "type": "object",
+      "properties": {
+        "jobId": { "type": "string" },
+        "workerId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["jobId", "workerId", "createdAt"]
+    },
+    "JobAudioMedia": {
+      "title": "JobAudioMedia",
+      "description": "Lazy-loaded compressed 16kbps mono AAC employer voice note stored at jobs/{jobId}/media/audio.",
+      "type": "object",
+      "properties": {
+        "employerId": { "type": "string" },
+        "jobId": { "type": "string" },
+        "voiceNoteBase64": { "type": "string" },
+        "durationSec": { "type": "integer" },
+        "format": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["employerId", "jobId", "voiceNoteBase64", "durationSec", "format", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -136,11 +205,27 @@
     },
     "/jobs/{jobId}": {
       "schema": { "$ref": "#/entities/Job" },
-      "description": "Open and employer-owned hyper-local shift listings."
+      "description": "Open/active and employer-owned hyper-local shift listings."
+    },
+    "/jobs/{jobId}/media/{mediaId}": {
+      "schema": { "$ref": "#/entities/JobAudioMedia" },
+      "description": "Lazy-loaded audio media subcollection (mediaId = audio)."
     },
     "/applications/{applicationId}": {
       "schema": { "$ref": "#/entities/Application" },
       "description": "Worker applications and rewarded-ad unlocked bookings."
+    },
+    "/shop_reviews/{reviewId}": {
+      "schema": { "$ref": "#/entities/ShopReview" },
+      "description": "Worker reviews and ratings on shopkeeper profiles."
+    },
+    "/shop_follows/{followId}": {
+      "schema": { "$ref": "#/entities/ShopFollow" },
+      "description": "Shops followed by workers for new opening alerts."
+    },
+    "/saved_jobs/{savedId}": {
+      "schema": { "$ref": "#/entities/SavedJob" },
+      "description": "Jobs saved/bookmarked by workers."
     }
   }
 }
